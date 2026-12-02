@@ -12,7 +12,7 @@ namespace UnityEngine
     public enum HideFlags { None = 0, HideAndDontSave = 61 }
     public enum MeshTopology { Triangles = 0, Lines = 3 }
     public enum CameraClearFlags { Skybox = 1, SolidColor = 2 }
-    public enum EventType { MouseDown = 0, MouseUp = 1, MouseDrag = 3, KeyDown = 4, ScrollWheel = 6, Repaint = 7, ValidateCommand = 13, ExecuteCommand = 14 }
+    public enum EventType { MouseDown = 0, MouseUp = 1, MouseMove = 2, MouseDrag = 3, KeyDown = 4, ScrollWheel = 6, Repaint = 7, ValidateCommand = 13, ExecuteCommand = 14 }
     public enum ScaleMode { StretchToFill = 0 }
     public partial struct Color { public Color(float r, float g, float b, float a) { } }
     public partial struct Rect { public float width; public bool Contains(Vector2 point) { return false; } }

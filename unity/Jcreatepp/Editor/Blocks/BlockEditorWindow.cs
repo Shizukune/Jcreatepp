@@ -21,7 +21,7 @@ namespace Jcreatepp.Editor.Blocks
     public sealed class BlockEditorWindow : EditorWindow
     {
         const float ToolbarHeight = 21;
-        const float PaletteWidth = 250;
+        const float PaletteWidth = 300;
         const float ResultWidth = 340;
         const float SnapRadius = 28;
         const float DragThreshold = 4;
@@ -53,6 +53,12 @@ namespace Jcreatepp.Editor.Blocks
         [SerializeField] string selectedId = "";
         [SerializeField] bool autoPreview = true;
         PreviewPanel preview;
+        PreviewPanel examplePreview;
+        string examplePreviewTitle;
+        string examplePreviewHint;
+        Vector2 examplePreviewScroll;
+        string activeExampleKey;
+        Action pendingExample;
         JavaScriptAsset lastWrittenScript;
         [SerializeField] bool showCode;
         [SerializeField] bool showSetup = true;
@@ -103,7 +109,7 @@ namespace Jcreatepp.Editor.Blocks
         {
             var window = GetWindow<BlockEditorWindow>();
             window.titleContent = new GUIContent("Jcreate++ ブロック");
-            window.minSize = new Vector2(820, 420);
+            window.minSize = new Vector2(870, 420);
             window.Show();
         }
 
@@ -144,6 +150,7 @@ namespace Jcreatepp.Editor.Blocks
             }
             else Replace("", "", "");
             if (preview != null) { preview.Disable(); preview = null; }
+            CloseExamplePreview();
             lastWrittenScript = null;
             editingTarget = target;
             category = 0;
@@ -192,6 +199,7 @@ namespace Jcreatepp.Editor.Blocks
         {
             if (preview != null) preview.Disable();
             preview = null;
+            CloseExamplePreview();
             Undo.undoRedoPerformed -= OnUndoRedo;
             EditorApplication.update -= Tick;
             AssemblyReloadEvents.beforeAssemblyReload -= DisposeCore;
@@ -200,7 +208,9 @@ namespace Jcreatepp.Editor.Blocks
 
         void OnBecameInvisible()
         {
+            pendingExample = null;
             if (preview != null) preview.Pause();
+            if (examplePreview != null) examplePreview.Pause();
         }
 
         void OnDestroy()
@@ -352,6 +362,9 @@ namespace Jcreatepp.Editor.Blocks
         void Tick()
         {
             if (convertPending && EditorApplication.timeSinceStartup >= convertAt && dragging == null) RunConvert();
+            var startExample = pendingExample;
+            pendingExample = null;
+            if (startExample != null && dragging == null) startExample();
         }
 
         /// <summary>Converts the workspace like the Web editor (errors, warnings, code, what the item needs).</summary>
@@ -951,6 +964,7 @@ namespace Jcreatepp.Editor.Blocks
         {
             InitStyles();
             var e = Event.current;
+            if (e.type == EventType.MouseMove) pendingExample = null;
             windowMouse = e.mousePosition;
             var resultW = position.width < 1000 ? 280 : ResultWidth;
             paletteRect = new Rect(0, ToolbarHeight, PaletteWidth, position.height - ToolbarHeight);
@@ -1360,6 +1374,7 @@ namespace Jcreatepp.Editor.Blocks
         void DrawPartsContent()
         {
             GUILayout.Label("まずは見本を選んでみよう", EditorStyles.boldLabel);
+            GUILayout.Label("ブロック見本にマウスを乗せると、右で動きが繰り返し再生されます。", smallWrap);
             GUILayout.Label("ブロックの組み方を覚えていなくても、追加して数字を変えるだけで試せます。追加したブロックは中央で大きく見られます。", smallWrap);
             DrawReadyCard("クリックで上に動く", "押すたびに1m上がります。高さは y の数字で変更できます。", TemplateKind.Interact);
             DrawReadyCard("押すと回転、もう一度で停止", "インタラクト時で開始・停止、毎フレームで回転します。", TemplateKind.Toggle);
@@ -1419,8 +1434,13 @@ namespace Jcreatepp.Editor.Blocks
                     var sample = core.AddPart("{}", part.Id, "{}");
                     if (sample.Ok) examples[sampleKey] = BlockWorkspace.FromJson(sample.Json);
                 }
-                DrawExample(sampleKey);
+                if (DrawExample(sampleKey)) QueueExample(sampleKey, () => ShowPartPreview(part, values));
                 GUILayout.Label("上は初期値の見本です。数値は追加前にも、追加してからも変えられます。", smallWrap);
+                if (GUILayout.Button("動きを見る ▶"))
+                {
+                    ShowPartPreview(part, values);
+                    GUIUtility.ExitGUI();
+                }
                 if (GUILayout.Button("この動きを追加")) AddPart(part, values);
                 EditorGUILayout.EndVertical();
             }
@@ -1440,7 +1460,12 @@ namespace Jcreatepp.Editor.Blocks
             GUILayout.Label(title, EditorStyles.boldLabel);
             GUILayout.Label(description, smallWrap);
             EnsureExample("empty:" + kind, kind, false);
-            DrawExample("empty:" + kind);
+            if (DrawExample("empty:" + kind)) QueueExample("empty:" + kind, () => ShowTemplatePreview(title, kind, "empty:" + kind));
+            if (GUILayout.Button("動きを見る ▶"))
+            {
+                ShowTemplatePreview(title, kind, "empty:" + kind);
+                GUIUtility.ExitGUI();
+            }
             var add = GUILayout.Button("この組み方を追加");
             EditorGUILayout.EndVertical();
             if (!add) return;
@@ -1552,6 +1577,8 @@ namespace Jcreatepp.Editor.Blocks
 
         void FillReady(BlockNode target, TemplateKind kind)
         {
+            if (kind == TemplateKind.Conditional)
+                target.SlotOrNew("CONDITION").Block = TemplateBlock("jcreatepp_bool_literal", "VALUE", "true");
             if (kind == TemplateKind.Toggle)
             {
                 var spin = TemplateBlock("jcreatepp_continuous_rotation", "AXIS", "Y");
@@ -1592,16 +1619,18 @@ namespace Jcreatepp.Editor.Blocks
             finally { ws = original; pan = oldPan; canvasLayout = oldLayout; }
         }
 
-        void DrawExample(string key)
+        bool DrawExample(string key)
         {
             BlockWorkspace sample;
-            if (!examples.TryGetValue(key, out sample)) return;
+            if (!examples.TryGetValue(key, out sample)) return false;
             LoadMissingShapes(sample);
             var lr = layout.Layout(sample.Tops);
             var width = Math.Max(40f, paletteRect.width - 48f);
             var scale = Math.Min(1f, (width - 12f) / Math.Max(1f, lr.Bounds.W));
             var height = lr.Bounds.H * scale + 12f;
             var rect = GUILayoutUtility.GetRect(width, width, height, height);
+            var hovered = Event.current.type == EventType.MouseMove && dragging == null &&
+                paletteRect.Contains(windowMouse) && rect.Contains(Event.current.mousePosition);
             // Fit the whole example into its card; only the outer palette needs to scroll.
             GUI.BeginGroup(rect);
             var previous = GUI.matrix;
@@ -1615,6 +1644,7 @@ namespace Jcreatepp.Editor.Blocks
                 GUI.matrix = previous;
                 GUI.EndGroup();
             }
+            return hovered;
         }
 
         void DrawReadyCard(string title, string description, TemplateKind kind)
@@ -1624,7 +1654,12 @@ namespace Jcreatepp.Editor.Blocks
             GUILayout.Label(description, smallWrap);
             var key = "ready:" + kind;
             EnsureExample(key, kind, true);
-            DrawExample(key);
+            if (DrawExample(key)) QueueExample(key, () => ShowTemplatePreview(title, kind, key));
+            if (GUILayout.Button("動きを見る ▶"))
+            {
+                ShowTemplatePreview(title, kind, key);
+                GUIUtility.ExitGUI();
+            }
             var add = GUILayout.Button("この動きを追加");
             EditorGUILayout.EndVertical();
             if (!add) return;
@@ -1636,7 +1671,7 @@ namespace Jcreatepp.Editor.Blocks
             GUIUtility.ExitGUI();
         }
 
-        void AddPart(CoreHost.PartInfo part, Dictionary<string, string> values)
+        static string PartValuesJson(CoreHost.PartInfo part, Dictionary<string, string> values)
         {
             var o = new JsonObject();
             foreach (var p in part.Params)
@@ -1644,7 +1679,12 @@ namespace Jcreatepp.Editor.Blocks
                 if (p.Kind == "axis") o[p.Key] = values[p.Key];
                 else o[p.Key] = double.Parse(values[p.Key], CultureInfo.InvariantCulture);
             }
-            var r = core.AddPart(state.Json == "" ? "{}" : state.Json, part.Id, Json.Write(o));
+            return Json.Write(o);
+        }
+
+        void AddPart(CoreHost.PartInfo part, Dictionary<string, string> values)
+        {
+            var r = core.AddPart(state.Json == "" ? "{}" : state.Json, part.Id, PartValuesJson(part, values));
             if (!r.Ok)
             {
                 EditorUtility.DisplayDialog("Jcreate++", "部品を追加できませんでした: " + r.Error, "OK");
@@ -1667,9 +1707,96 @@ namespace Jcreatepp.Editor.Blocks
 
         // ── Results ─────────────────────────────────────────────────────
 
+        void QueueExample(string key, Action show)
+        {
+            if (activeExampleKey != key) pendingExample = show;
+        }
+
+        void ShowPartPreview(CoreHost.PartInfo part, Dictionary<string, string> values)
+        {
+            var sample = core.AddPart("{}", part.Id, PartValuesJson(part, values));
+            if (!sample.Ok)
+            {
+                notice = "見本を作れませんでした: " + sample.Error;
+                Repaint();
+                return;
+            }
+            string secondsValue;
+            double seconds = 0;
+            if (values.TryGetValue("seconds", out secondsValue))
+                double.TryParse(secondsValue, NumberStyles.Float, CultureInfo.InvariantCulture, out seconds);
+            var cues = part.Id == "door" ? new[] { 0.5, seconds + 1.0 } : new[] { 0.5 };
+            var duration = part.Id == "door" ? seconds * 2 + 2 : Math.Max(5, seconds + 1.5);
+            ShowExamplePreview("part:" + part.Id, part.Label, sample.Json, duration, cues);
+        }
+
+        void ShowTemplatePreview(string title, TemplateKind kind, string cardKey)
+        {
+            var key = "ready:" + kind;
+            EnsureExample(key, kind, true);
+            var hint = kind == TemplateKind.Conditional ? "条件が成立する例で箱を上げます。" :
+                kind == TemplateKind.Toggle ? "クリックを2回再現し、回転の開始と停止を見せます。" :
+                kind == TemplateKind.Cooldown ? "連打しても動かず、3秒後のクリックでまた動きます。" :
+                kind == TemplateKind.Receive ? "「合図」が届くと、箱が上がります。" : "";
+            var cues = kind == TemplateKind.Toggle ? new[] { 0.5, 2.5 } :
+                kind == TemplateKind.Cooldown ? new[] { 0.5, 1.25, 3.75 } : new[] { 0.5 };
+            ShowExamplePreview(cardKey, title, examples[key].ToJson(false), 5, cues, hint,
+                kind == TemplateKind.Receive ? "合図" : null);
+        }
+
+        void ShowExamplePreview(string key, string title, string json, double seconds, double[] cues,
+            string hint = "", string message = null)
+        {
+            var sample = core.Convert(json);
+            if (!sample.Ok || sample.Code == "")
+            {
+                notice = "見本をプレビューできませんでした: " + (sample.Ok ? string.Join("\n", sample.Errors.ToArray()) : sample.Error);
+                Repaint();
+                return;
+            }
+            if (preview != null) preview.Pause();
+            if (examplePreview == null)
+            {
+                examplePreview = new PreviewPanel();
+                examplePreview.Enable(Repaint);
+            }
+            examplePreviewTitle = title;
+            examplePreviewHint = hint;
+            examplePreviewScroll = Vector2.zero;
+            activeExampleKey = key;
+            examplePreview.PlayLoop(sample.Code, seconds, cues, message);
+            Repaint();
+        }
+
+        void CloseExamplePreview()
+        {
+            pendingExample = null;
+            activeExampleKey = null;
+            if (examplePreview == null) return;
+            examplePreview.Disable();
+            examplePreview = null;
+        }
+
         void DrawResults()
         {
             GUILayout.BeginArea(resultRect, EditorStyles.helpBox);
+            if (examplePreview != null)
+            {
+                if (GUILayout.Button("編集中の動きに戻る", EditorStyles.miniButton))
+                {
+                    CloseExamplePreview();
+                    GUIUtility.ExitGUI();
+                }
+                examplePreviewScroll = EditorGUILayout.BeginScrollView(examplePreviewScroll);
+                EditorGUILayout.LabelField("見本: " + examplePreviewTitle, EditorStyles.wordWrappedLabel);
+                EditorGUILayout.LabelField("ループ再生中。再生ボタンで一時停止できます。", EditorStyles.wordWrappedMiniLabel);
+                if (examplePreviewHint != "") EditorGUILayout.LabelField(examplePreviewHint, EditorStyles.wordWrappedMiniLabel);
+                if (notice != "") EditorGUILayout.HelpBox(notice, MessageType.Info);
+                examplePreview.Draw(resultRect.width - 22f, true);
+                EditorGUILayout.EndScrollView();
+                GUILayout.EndArea();
+                return;
+            }
             resultScroll.x = 0;
             resultScroll = EditorGUILayout.BeginScrollView(resultScroll, GUILayout.Width(resultRect.width - 8));
             // Keep controls inside the panel; only the code below may scroll horizontally.

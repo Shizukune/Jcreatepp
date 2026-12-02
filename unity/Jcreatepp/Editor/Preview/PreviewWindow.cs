@@ -90,13 +90,33 @@ namespace Jcreatepp.Editor.Preview
         double accumulated;
         double lastUpdate;
         Action repaint;
+        double loopSeconds;
+        double[] loopCues;
+        int nextLoopCue;
+        string loopMessage;
 
-        public void ShowCode(string code)
+        public void PlayLoop(string code, double seconds, double[] cues, string message)
         {
+            ShowCode(code, true, message);
+            loopSeconds = seconds;
+            loopCues = cues;
+            loopMessage = message;
+            nextLoopCue = 0;
+        }
+
+        public void ShowCode(string code, bool play = false, string message = null)
+        {
+            loopSeconds = 0;
             script = null;
             blockCode = code;
             blockStale = "";
+            if (message != null)
+            {
+                receiveName = message;
+                receiveValue = "";
+            }
             Restart();
+            if (play && host != null && problem == "") SetPlaying(true);
         }
 
         public void SyncBlockCode(string code, bool restart, string staleReason)
@@ -188,6 +208,7 @@ namespace Jcreatepp.Editor.Preview
         void Restart()
         {
             SetPlaying(false);
+            nextLoopCue = 0;
             if (host != null) host.Dispose();
             host = null;
             snapshot = null;
@@ -239,7 +260,21 @@ namespace Jcreatepp.Editor.Preview
                 if (host.IsStopped) break;
             }
             if (accumulated >= FrameSeconds) accumulated = 0; // too slow to keep up: drop the rest
-            if (frames > 0) Refresh();
+            if (frames == 0) return;
+            Refresh();
+            if (!playing || loopSeconds <= 0 || snapshot == null) return;
+            while (nextLoopCue < loopCues.Length && snapshot.Time >= loopCues[nextLoopCue])
+            {
+                nextLoopCue++;
+                if (loopMessage != null && snapshot.Events.Contains("receive")) Fire("receive", loopMessage, "");
+                else if (snapshot.Events.Contains("interact")) Fire("interact", "", "");
+                if (!playing || snapshot == null) return;
+            }
+            if (snapshot.Time >= loopSeconds)
+            {
+                Restart();
+                if (host != null && problem == "") SetPlaying(true);
+            }
         }
 
         void Fire(string name, string message, string value)
