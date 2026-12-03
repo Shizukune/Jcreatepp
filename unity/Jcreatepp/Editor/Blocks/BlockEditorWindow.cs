@@ -57,8 +57,8 @@ namespace Jcreatepp.Editor.Blocks
         string examplePreviewTitle;
         string examplePreviewHint;
         Vector2 examplePreviewScroll;
-        string activeExampleKey;
-        bool examplePinned;
+        PreviewPanel inlinePreview;
+        string inlinePreviewKey;
         bool expandPreview;
         Action pendingExample;
         JavaScriptAsset lastWrittenScript;
@@ -153,6 +153,7 @@ namespace Jcreatepp.Editor.Blocks
             else Replace("", "", "");
             if (preview != null) { preview.Disable(); preview = null; }
             CloseExamplePreview();
+            CloseInlinePreview();
             lastWrittenScript = null;
             editingTarget = target;
             category = 0;
@@ -202,6 +203,7 @@ namespace Jcreatepp.Editor.Blocks
             if (preview != null) preview.Disable();
             preview = null;
             CloseExamplePreview();
+            CloseInlinePreview();
             Undo.undoRedoPerformed -= OnUndoRedo;
             EditorApplication.update -= Tick;
             AssemblyReloadEvents.beforeAssemblyReload -= DisposeCore;
@@ -213,6 +215,7 @@ namespace Jcreatepp.Editor.Blocks
             pendingExample = null;
             if (preview != null) preview.Pause();
             if (examplePreview != null) examplePreview.Pause();
+            if (inlinePreview != null) CloseInlinePreview();
         }
 
         void OnDestroy()
@@ -970,7 +973,7 @@ namespace Jcreatepp.Editor.Blocks
             windowMouse = e.mousePosition;
             var resultW = position.width < 1000 ? 280 : ResultWidth;
             var paletteW = Math.Min(PaletteWidth, Math.Max(250f, position.width - resultW - 290f));
-            if (expandPreview && (preview != null || (examplePreview != null && examplePinned)))
+            if (expandPreview && (preview != null || examplePreview != null))
                 resultW = Math.Max(resultW, Math.Min(position.width * 0.5f, position.width - paletteW - 200f));
             paletteRect = new Rect(0, ToolbarHeight, paletteW, position.height - ToolbarHeight);
             resultRect = new Rect(position.width - resultW, ToolbarHeight, resultW, position.height - ToolbarHeight);
@@ -1308,7 +1311,7 @@ namespace Jcreatepp.Editor.Blocks
                 {
                     category = i;
                     paletteScroll = Vector2.zero;
-                    if (!examplePinned) CloseExamplePreview();
+                    CloseInlinePreview();
                 }
             }
             GUILayout.Space(4);
@@ -1650,11 +1653,13 @@ namespace Jcreatepp.Editor.Blocks
                 GUI.matrix = previous;
                 GUI.EndGroup();
             }
-            if (examplePreview != null && !examplePinned && activeExampleKey == key)
-            {
-                GUILayout.Label("動きの見本（ループ再生）", smallWrap);
-                examplePreview.DrawViewport(GUILayoutUtility.GetRect(width, width, 140f, 140f), false);
-            }
+            var previewRect = GUILayoutUtility.GetRect(width, width, 140f, 140f);
+            if (inlinePreview != null && inlinePreviewKey == key)
+                inlinePreview.DrawViewport(previewRect, false);
+            else
+                GUI.Label(previewRect, "マウスを乗せて動きを見る", EditorStyles.helpBox);
+            hovered |= Event.current.type == EventType.MouseMove && dragging == null &&
+                paletteRect.Contains(windowMouse) && previewRect.Contains(Event.current.mousePosition);
             return hovered;
         }
 
@@ -1720,7 +1725,7 @@ namespace Jcreatepp.Editor.Blocks
 
         void QueueExample(string key, Action show)
         {
-            if (!examplePinned && activeExampleKey != key) pendingExample = show;
+            if (inlinePreviewKey != key) pendingExample = show;
         }
 
         void ShowPartPreview(CoreHost.PartInfo part, Dictionary<string, string> values)
@@ -1773,7 +1778,20 @@ namespace Jcreatepp.Editor.Blocks
                 Repaint();
                 return;
             }
-            if (pinned && preview != null) preview.Pause();
+            if (!pinned)
+            {
+                if (inlinePreview == null)
+                {
+                    inlinePreview = new PreviewPanel();
+                    inlinePreview.Enable(Repaint);
+                }
+                inlinePreviewKey = key;
+                inlinePreview.PlayLoop(sample.Code, seconds, cues, message);
+                Repaint();
+                return;
+            }
+
+            if (preview != null) preview.Pause();
             if (examplePreview == null)
             {
                 examplePreview = new PreviewPanel();
@@ -1782,27 +1800,30 @@ namespace Jcreatepp.Editor.Blocks
             examplePreviewTitle = title;
             examplePreviewHint = hint;
             examplePreviewScroll = Vector2.zero;
-            activeExampleKey = key;
-            examplePinned = pinned;
-            pendingExample = null;
             examplePreview.PlayLoop(sample.Code, seconds, cues, message);
             Repaint();
         }
 
         void CloseExamplePreview()
         {
-            pendingExample = null;
-            activeExampleKey = null;
-            examplePinned = false;
             if (examplePreview == null) return;
             examplePreview.Disable();
             examplePreview = null;
         }
 
+        void CloseInlinePreview()
+        {
+            pendingExample = null;
+            inlinePreviewKey = null;
+            if (inlinePreview == null) return;
+            inlinePreview.Disable();
+            inlinePreview = null;
+        }
+
         void DrawResults()
         {
             GUILayout.BeginArea(resultRect, EditorStyles.helpBox);
-            if (examplePreview != null && examplePinned)
+            if (examplePreview != null)
             {
                 if (GUILayout.Button("編集中の動きに戻る", EditorStyles.miniButton))
                 {

@@ -29,7 +29,7 @@ export function createPartsPanel(root: HTMLElement, ws: Blockly.WorkspaceSvg, is
         <span class="partsCardName">${esc(p.label)}</span>
         <span class="partsCardDesc">${esc(p.description)}</span>
         <span class="partsWhy" id="partsWhy-${p.id}"></span>
-      </button></div>`).join('')}</div>`).join('')}
+      </button><div class="partsDemoSlot" data-sample="${p.id}"></div></div>`).join('')}</div>`).join('')}
     <div class="partsDetail" hidden>
       <div class="partsParams"></div>
       <div class="partsRow"><button type="button" data-add>ブロックを追加</button></div>
@@ -95,10 +95,10 @@ export function createPartsPanel(root: HTMLElement, ws: Blockly.WorkspaceSvg, is
 
   function showSample(id: string) {
     const next = PARTS.find((p) => p.id === id);
-    const card = root.querySelector(`[data-part="${id}"]`);
-    if (!next || !card) return;
+    const slot = root.querySelector(`[data-sample="${id}"]`);
+    if (!next || !slot) return;
     samplePart = next;
-    card.after(demoFrame);
+    slot.append(demoFrame);
     playSample();
   }
 
@@ -129,10 +129,10 @@ export function createPartsPanel(root: HTMLElement, ws: Blockly.WorkspaceSvg, is
     const card = (e.target as HTMLElement).closest('[data-part]');
     if (card) select(card.getAttribute('data-part')!);
   });
-  for (const card of root.querySelectorAll('[data-part]')) {
+  for (const card of root.querySelectorAll('.partsCardWrap')) {
     card.addEventListener('pointerenter', (event) => {
       if ((event as PointerEvent).pointerType !== 'mouse') return;
-      const id = card.getAttribute('data-part')!;
+      const id = card.querySelector('[data-part]')!.getAttribute('data-part')!;
       if (samplePart?.id !== id || !demoFrame.querySelector('canvas')) showSample(id);
     });
   }

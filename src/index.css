@@ -764,12 +764,27 @@ body {
   border: 1px solid var(--line-soft);
 }
 
-.partsDemo {
-  width: 100%;
+.partsDemoSlot {
   height: 140px;
   margin-top: 4px;
 }
 
+.partsDemoSlot:empty {
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  background: var(--bg-raised);
+  border: 1px solid var(--line-soft);
+}
+
+.partsDemoSlot:empty::before {
+  content: 'マウスを乗せて動きを見る';
+}
+
+.partsDemo {
+  width: 100%;
+  height: 100%;
+}
 #previewView .partsCard.pvSelected {
   border-color: var(--select);
 }
