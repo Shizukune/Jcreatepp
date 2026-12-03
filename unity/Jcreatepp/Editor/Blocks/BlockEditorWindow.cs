@@ -1434,9 +1434,9 @@ namespace Jcreatepp.Editor.Blocks
                     var sample = core.AddPart("{}", part.Id, "{}");
                     if (sample.Ok) examples[sampleKey] = BlockWorkspace.FromJson(sample.Json);
                 }
-                if (DrawExample(sampleKey)) QueueExample(sampleKey, () => ShowPartPreview(part, values));
-                GUILayout.Label("上は初期値の見本です。数値は追加前にも、追加してからも変えられます。", smallWrap);
-                if (GUILayout.Button("動きを見る ▶"))
+                if (DrawExample(sampleKey)) QueueExample(sampleKey, () => ShowPartPreview(part, null));
+                GUILayout.Label("マウスを乗せると初期値の動きを再生します。", smallWrap);
+                if (GUILayout.Button("この設定で試す ▶"))
                 {
                     ShowPartPreview(part, values);
                     GUIUtility.ExitGUI();
@@ -1714,6 +1714,12 @@ namespace Jcreatepp.Editor.Blocks
 
         void ShowPartPreview(CoreHost.PartInfo part, Dictionary<string, string> values)
         {
+            var useDefaults = values == null;
+            if (useDefaults)
+            {
+                values = new Dictionary<string, string>();
+                foreach (var parameter in part.Params) values[parameter.Key] = parameter.Default;
+            }
             var sample = core.AddPart("{}", part.Id, PartValuesJson(part, values));
             if (!sample.Ok)
             {
@@ -1727,7 +1733,9 @@ namespace Jcreatepp.Editor.Blocks
                 double.TryParse(secondsValue, NumberStyles.Float, CultureInfo.InvariantCulture, out seconds);
             var cues = part.Id == "door" ? new[] { 0.5, seconds + 1.0 } : new[] { 0.5 };
             var duration = part.Id == "door" ? seconds * 2 + 2 : Math.Max(5, seconds + 1.5);
-            ShowExamplePreview("part:" + part.Id, part.Label, sample.Json, duration, cues);
+            var key = (useDefaults ? "part:" : "configured-part:") + part.Id;
+            var hint = useDefaults ? "初期値の動きです。" : "カードで入力した設定の動きです。";
+            ShowExamplePreview(key, part.Label, sample.Json, duration, cues, hint);
         }
 
         void ShowTemplatePreview(string title, TemplateKind kind, string cardKey)
