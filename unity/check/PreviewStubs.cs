@@ -12,8 +12,8 @@ namespace UnityEngine
     public enum HideFlags { None = 0, HideAndDontSave = 61 }
     public enum MeshTopology { Triangles = 0, Lines = 3 }
     public enum CameraClearFlags { Skybox = 1, SolidColor = 2 }
-    public enum EventType { MouseDown = 0, MouseUp = 1, MouseMove = 2, MouseDrag = 3, KeyDown = 4, ScrollWheel = 6, Repaint = 7, ValidateCommand = 13, ExecuteCommand = 14 }
-    public enum ScaleMode { StretchToFill = 0 }
+    public enum EventType { MouseDown = 0, MouseUp = 1, MouseMove = 2, MouseDrag = 3, KeyDown = 4, ScrollWheel = 6, Repaint = 7, ValidateCommand = 13, ExecuteCommand = 14, MouseLeaveWindow = 21 }
+    public enum ScaleMode { StretchToFill = 0, ScaleToFit = 2 }
     public partial struct Color { public Color(float r, float g, float b, float a) { } }
     public partial struct Rect { public float width; public bool Contains(Vector2 point) { return false; } }
     public partial struct Matrix4x4
@@ -91,6 +91,8 @@ namespace UnityEditor
         public Color ambientColor;
         public float cameraFieldOfView;
         public void BeginPreview(Rect r, GUIStyle previewBackground) { }
+        public void BeginStaticPreview(Rect r) { }
+        public Texture2D EndStaticPreview() { return null; }
         public void EndAndDrawPreview(Rect r) { }
         public void Render(bool allowScriptableRenderPipeline, bool updatefov) { }
         public void DrawMesh(Mesh mesh, Matrix4x4 matrix, Material mat, int subMeshIndex) { }

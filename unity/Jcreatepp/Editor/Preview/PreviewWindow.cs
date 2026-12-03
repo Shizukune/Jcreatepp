@@ -75,6 +75,7 @@ namespace Jcreatepp.Editor.Preview
         [SerializeField] bool showTransform = true;
         [SerializeField] bool showState = true;
         [SerializeField] bool showLog = true;
+        bool showPreviewDetails;
         [SerializeField] bool showHelp;
         [SerializeField] string receiveName = "open";
         [SerializeField] string receiveValue = "";
@@ -303,7 +304,7 @@ namespace Jcreatepp.Editor.Preview
             if (repaint != null) repaint();
         }
 
-        public void Draw(float width, bool embedded)
+        public void Draw(float width, bool embedded, bool expanded = false)
         {
             if (!embedded)
             {
@@ -333,18 +334,11 @@ namespace Jcreatepp.Editor.Preview
                 EditorGUILayout.LabelField("イベントを起こして試す", EditorStyles.boldLabel);
                 Events();
             }
-            var rect = GUILayoutUtility.GetRect(180f, 10000f, embedded ? 145f : 220f, embedded ? 145f : 320f);
-            if (stage != null)
-            {
-                if (stage.HandleInput(rect) && repaint != null) repaint();
-                var position = snapshot != null ? new Vector3((float)snapshot.Position[0], (float)snapshot.Position[1], (float)snapshot.Position[2]) : Vector3.zero;
-                var rotation = snapshot != null
-                    ? new Quaternion((float)snapshot.Rotation[0], (float)snapshot.Rotation[1], (float)snapshot.Rotation[2], (float)snapshot.Rotation[3])
-                    : Quaternion.identity;
-                stage.Draw(rect, position, rotation);
-            }
-            EditorGUILayout.LabelField("ドラッグで回転、ホイールで拡大・縮小。青い線が前（+Z）です。", EditorStyles.miniLabel);
-            if (notice != "") EditorGUILayout.HelpBox(notice, MessageType.None);
+            var viewportHeight = expanded ? 300f : 200f;
+            var rect = GUILayoutUtility.GetRect(180f, 10000f, embedded ? viewportHeight : 220f, embedded ? viewportHeight : 320f);
+            DrawViewport(rect, true);
+            EditorGUILayout.LabelField("ドラッグで視点を回転 · ホイールで拡大・縮小", EditorStyles.wordWrappedMiniLabel);
+            if (!embedded && notice != "") EditorGUILayout.HelpBox(notice, MessageType.None);
             if (problem != "") EditorGUILayout.HelpBox(problem, MessageType.Error);
             if (snapshot != null && snapshot.LastError != "") EditorGUILayout.HelpBox("スクリプトでエラーが起きました: " + snapshot.LastError, MessageType.Warning);
 
@@ -356,13 +350,38 @@ namespace Jcreatepp.Editor.Preview
             }
 
             EditorGUILayout.Space();
-            TransformSection();
-            StateSection();
-            LogSection();
+            if (embedded)
+                showPreviewDetails = EditorGUILayout.Foldout(showPreviewDetails, "位置・変数・ログ", true);
+            if (!embedded || showPreviewDetails)
+            {
+                TransformSection();
+                StateSection();
+                LogSection();
+            }
             if (!embedded)
             {
                 HelpSection();
                 Footer();
+            }
+        }
+
+        public void DrawViewport(Rect rect, bool interactive, bool showSendSignal = false)
+        {
+            if (stage == null) return;
+            if (interactive && stage.HandleInput(rect) && repaint != null) repaint();
+            var position = snapshot != null ? new Vector3((float)snapshot.Position[0], (float)snapshot.Position[1], (float)snapshot.Position[2]) : Vector3.zero;
+            var rotation = snapshot != null
+                ? new Quaternion((float)snapshot.Rotation[0], (float)snapshot.Rotation[1], (float)snapshot.Rotation[2], (float)snapshot.Rotation[3])
+                : Quaternion.identity;
+            stage.Draw(rect, position, rotation);
+            if (!showSendSignal || Event.current.type != EventType.Repaint || snapshot == null) return;
+            for (var i = log.Count - 1; i >= 0 && snapshot.Time - log[i].Time < 0.8; i--)
+            {
+                if (log[i].Kind != "send") continue;
+                var badge = new Rect(rect.x + 6, rect.y + 6, 100, 20);
+                EditorGUI.DrawRect(badge, new Color(0.12f, 0.34f, 0.24f, 0.95f));
+                GUI.Label(badge, "送信を再現", EditorStyles.whiteMiniLabel);
+                break;
             }
         }
 

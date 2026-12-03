@@ -96,6 +96,7 @@ namespace UnityEditor
     public partial class EditorWindow
     {
         public bool wantsMouseMove { get; set; }
+        public bool wantsMouseEnterLeaveWindow { get; set; }
         public bool hasUnsavedChanges { get; set; }
         public string saveChangesMessage { get; set; }
         public virtual void SaveChanges() { }

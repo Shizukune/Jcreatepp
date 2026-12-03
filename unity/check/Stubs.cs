@@ -130,7 +130,7 @@ namespace UnityEditor
         public SerializedProperty FindPropertyRelative(string relativePropertyPath) { return null; }
     }
     public enum MessageType { None, Info, Warning, Error }
-    public static partial class EditorStyles { public static GUIStyle boldLabel, wordWrappedLabel, toolbar, toolbarButton, toolbarPopup, miniLabel, miniBoldLabel, wordWrappedMiniLabel, miniButton; }
+    public static partial class EditorStyles { public static GUIStyle boldLabel, wordWrappedLabel, toolbar, toolbarButton, toolbarPopup, miniLabel, miniBoldLabel, wordWrappedMiniLabel, miniButton, whiteMiniLabel; }
     public static partial class EditorGUILayout
     {
         public static Vector2 BeginScrollView(Vector2 scrollPosition, params GUILayoutOption[] options) { return scrollPosition; }
@@ -164,16 +164,32 @@ namespace UnityEditor
     }
 }
 
+namespace ClusterVR.CreatorKit.Item
+{
+    public interface IItem { }
+    public interface IWorldItemReferenceListEntry
+    {
+        string Id { get; }
+        IItem Item { get; }
+    }
+}
+
 namespace ClusterVR.CreatorKit.Item.Implements
 {
     using UnityEngine;
 
-    public sealed partial class Item : MonoBehaviour { }
+    public sealed partial class Item : MonoBehaviour, IItem { }
     public sealed partial class ScriptableItem : MonoBehaviour { }
     public sealed partial class MovableItem : MonoBehaviour { }
     public sealed partial class GrabbableItem : MonoBehaviour { }
     public sealed partial class RidableItem : MonoBehaviour { }
     public sealed partial class ItemAudioSetList : MonoBehaviour { }
-    public sealed partial class WorldItemReferenceList : MonoBehaviour { }
+    public sealed partial class WorldItemReferenceList : MonoBehaviour
+    {
+        public System.Collections.Generic.IReadOnlyCollection<IWorldItemReferenceListEntry> WorldItemReferences
+        {
+            get { return new IWorldItemReferenceListEntry[0]; }
+        }
+    }
     public sealed partial class JavaScriptAsset : ScriptableObject { public string text; }
 }

@@ -82,24 +82,41 @@ namespace Jcreatepp.Editor.Preview
             utility.BeginPreview(rect, GUIStyle.none);
             try
             {
-                var camera = utility.camera;
-                camera.backgroundColor = EditorGUIUtility.isProSkin ? new Color(0.19f, 0.19f, 0.19f, 1f) : new Color(0.76f, 0.76f, 0.76f, 1f);
-                var orbit = Quaternion.Euler(Pitch, Yaw, 0f);
-                camera.transform.rotation = orbit;
-                camera.transform.position = Pivot + orbit * new Vector3(0f, 0f, -Distance);
-
-                // The ground: half a cube below the start position, so the cube stands on it.
-                utility.DrawMesh(grid, Matrix4x4.TRS(new Vector3(Pivot.x, Pivot.y - 0.5f, Pivot.z), Quaternion.identity, Vector3.one), lines, 0);
-                var item = Matrix4x4.TRS(position, rotation, Vector3.one);
-                utility.DrawMesh(cube, item, solid, 0);
-                utility.DrawMesh(axes, item, lines, 0);
-                // Render() (not camera.Render()) turns on the preview's own lights for this frame.
-                utility.Render(false, true);
+                Render(position, rotation);
             }
             finally
             {
                 utility.EndAndDrawPreview(rect);
             }
+        }
+
+        public Texture2D CaptureStill()
+        {
+            Texture2D image = null;
+            utility.BeginStaticPreview(new Rect(0, 0, 600, 280));
+            try
+            {
+                Render(Vector3.zero, Quaternion.identity);
+            }
+            finally
+            {
+                image = utility.EndStaticPreview();
+            }
+            return image;
+        }
+
+        void Render(Vector3 position, Quaternion rotation)
+        {
+            var camera = utility.camera;
+            camera.backgroundColor = EditorGUIUtility.isProSkin ? new Color(0.19f, 0.19f, 0.19f, 1f) : new Color(0.76f, 0.76f, 0.76f, 1f);
+            var orbit = Quaternion.Euler(Pitch, Yaw, 0f);
+            camera.transform.rotation = orbit;
+            camera.transform.position = Pivot + orbit * new Vector3(0f, 0f, -Distance);
+            utility.DrawMesh(grid, Matrix4x4.TRS(new Vector3(Pivot.x, Pivot.y - 0.5f, Pivot.z), Quaternion.identity, Vector3.one), lines, 0);
+            var item = Matrix4x4.TRS(position, rotation, Vector3.one);
+            utility.DrawMesh(cube, item, solid, 0);
+            utility.DrawMesh(axes, item, lines, 0);
+            utility.Render(false, true);
         }
 
         static Mesh BuildGrid()
