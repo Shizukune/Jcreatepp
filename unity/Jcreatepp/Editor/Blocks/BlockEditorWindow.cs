@@ -58,6 +58,7 @@ namespace Jcreatepp.Editor.Blocks
         string examplePreviewHint;
         Vector2 examplePreviewScroll;
         string activeExampleKey;
+        bool examplePinned;
         Action pendingExample;
         JavaScriptAsset lastWrittenScript;
         [SerializeField] bool showCode;
@@ -1463,7 +1464,7 @@ namespace Jcreatepp.Editor.Blocks
             if (DrawExample("empty:" + kind)) QueueExample("empty:" + kind, () => ShowTemplatePreview(title, kind, "empty:" + kind));
             if (GUILayout.Button("動きを見る ▶"))
             {
-                ShowTemplatePreview(title, kind, "empty:" + kind);
+                ShowTemplatePreview(title, kind, "empty:" + kind, true);
                 GUIUtility.ExitGUI();
             }
             var add = GUILayout.Button("この組み方を追加");
@@ -1657,7 +1658,7 @@ namespace Jcreatepp.Editor.Blocks
             if (DrawExample(key)) QueueExample(key, () => ShowTemplatePreview(title, kind, key));
             if (GUILayout.Button("動きを見る ▶"))
             {
-                ShowTemplatePreview(title, kind, key);
+                ShowTemplatePreview(title, kind, key, true);
                 GUIUtility.ExitGUI();
             }
             var add = GUILayout.Button("この動きを追加");
@@ -1709,7 +1710,7 @@ namespace Jcreatepp.Editor.Blocks
 
         void QueueExample(string key, Action show)
         {
-            if (activeExampleKey != key) pendingExample = show;
+            if (!examplePinned && activeExampleKey != key) pendingExample = show;
         }
 
         void ShowPartPreview(CoreHost.PartInfo part, Dictionary<string, string> values)
@@ -1735,10 +1736,10 @@ namespace Jcreatepp.Editor.Blocks
             var duration = part.Id == "door" ? seconds * 2 + 2 : Math.Max(5, seconds + 1.5);
             var key = (useDefaults ? "part:" : "configured-part:") + part.Id;
             var hint = useDefaults ? "初期値の動きです。" : "カードで入力した設定の動きです。";
-            ShowExamplePreview(key, part.Label, sample.Json, duration, cues, hint);
+            ShowExamplePreview(key, part.Label, sample.Json, duration, cues, hint, pinned: !useDefaults);
         }
 
-        void ShowTemplatePreview(string title, TemplateKind kind, string cardKey)
+        void ShowTemplatePreview(string title, TemplateKind kind, string cardKey, bool pinned = false)
         {
             var key = "ready:" + kind;
             EnsureExample(key, kind, true);
@@ -1749,11 +1750,11 @@ namespace Jcreatepp.Editor.Blocks
             var cues = kind == TemplateKind.Toggle ? new[] { 0.5, 2.5 } :
                 kind == TemplateKind.Cooldown ? new[] { 0.5, 1.25, 3.75 } : new[] { 0.5 };
             ShowExamplePreview(cardKey, title, examples[key].ToJson(false), 5, cues, hint,
-                kind == TemplateKind.Receive ? "合図" : null);
+                kind == TemplateKind.Receive ? "合図" : null, pinned);
         }
 
         void ShowExamplePreview(string key, string title, string json, double seconds, double[] cues,
-            string hint = "", string message = null)
+            string hint = "", string message = null, bool pinned = false)
         {
             var sample = core.Convert(json);
             if (!sample.Ok || sample.Code == "")
@@ -1772,6 +1773,8 @@ namespace Jcreatepp.Editor.Blocks
             examplePreviewHint = hint;
             examplePreviewScroll = Vector2.zero;
             activeExampleKey = key;
+            examplePinned = pinned;
+            pendingExample = null;
             examplePreview.PlayLoop(sample.Code, seconds, cues, message);
             Repaint();
         }
@@ -1780,6 +1783,7 @@ namespace Jcreatepp.Editor.Blocks
         {
             pendingExample = null;
             activeExampleKey = null;
+            examplePinned = false;
             if (examplePreview == null) return;
             examplePreview.Disable();
             examplePreview = null;
