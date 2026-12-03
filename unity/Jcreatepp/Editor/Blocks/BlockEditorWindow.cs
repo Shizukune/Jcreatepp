@@ -61,6 +61,8 @@ namespace Jcreatepp.Editor.Blocks
         string inlinePreviewKey;
         bool expandPreview;
         Action pendingExample;
+        bool hoveringExample;
+        Texture2D exampleStill;
         JavaScriptAsset lastWrittenScript;
         [SerializeField] bool showCode;
         [SerializeField] bool showSetup = true;
@@ -190,6 +192,7 @@ namespace Jcreatepp.Editor.Blocks
             titleContent = new GUIContent("Jcreate++ ブロック");
             // Tooltips on palette blocks need repaints while the mouse moves.
             wantsMouseMove = true;
+            wantsMouseEnterLeaveWindow = true;
             Undo.undoRedoPerformed += OnUndoRedo;
             EditorApplication.update += Tick;
             AssemblyReloadEvents.beforeAssemblyReload += DisposeCore;
@@ -204,6 +207,8 @@ namespace Jcreatepp.Editor.Blocks
             preview = null;
             CloseExamplePreview();
             CloseInlinePreview();
+            if (exampleStill != null) DestroyImmediate(exampleStill);
+            exampleStill = null;
             Undo.undoRedoPerformed -= OnUndoRedo;
             EditorApplication.update -= Tick;
             AssemblyReloadEvents.beforeAssemblyReload -= DisposeCore;
@@ -969,7 +974,13 @@ namespace Jcreatepp.Editor.Blocks
         {
             InitStyles();
             var e = Event.current;
-            if (e.type == EventType.MouseMove) pendingExample = null;
+            var mouseMoved = e.type == EventType.MouseMove;
+            if (mouseMoved)
+            {
+                pendingExample = null;
+                hoveringExample = false;
+            }
+            if (e.type == EventType.MouseLeaveWindow) CloseInlinePreview();
             windowMouse = e.mousePosition;
             var resultW = position.width < 1000 ? 280 : ResultWidth;
             var paletteW = Math.Min(PaletteWidth, Math.Max(250f, position.width - resultW - 290f));
@@ -1000,6 +1011,11 @@ namespace Jcreatepp.Editor.Blocks
             canvasLayout = layout.Layout(ws.Tops);
             DrawCanvas(e);
             DrawPalette(e);
+            if (mouseMoved && !hoveringExample && inlinePreview != null)
+            {
+                CloseInlinePreview();
+                Repaint();
+            }
             DrawResults();
             DrawDragged();
             HandleKeys(e);
@@ -1656,8 +1672,16 @@ namespace Jcreatepp.Editor.Blocks
             var previewRect = GUILayoutUtility.GetRect(width, width, 140f, 140f);
             if (inlinePreview != null && inlinePreviewKey == key)
                 inlinePreview.DrawViewport(previewRect, false);
-            else
-                GUI.Label(previewRect, "マウスを乗せて動きを見る", EditorStyles.helpBox);
+            else if (Event.current.type == EventType.Repaint)
+            {
+                if (exampleStill == null)
+                {
+                    using (var stage = new PreviewStage())
+                        exampleStill = stage.CaptureStill();
+                }
+                if (exampleStill != null)
+                    GUI.DrawTexture(previewRect, exampleStill, ScaleMode.ScaleToFit, false, 0f, Color.white, 0f, 0f);
+            }
             hovered |= Event.current.type == EventType.MouseMove && dragging == null &&
                 paletteRect.Contains(windowMouse) && previewRect.Contains(Event.current.mousePosition);
             return hovered;
@@ -1725,6 +1749,7 @@ namespace Jcreatepp.Editor.Blocks
 
         void QueueExample(string key, Action show)
         {
+            hoveringExample = true;
             if (inlinePreviewKey != key) pendingExample = show;
         }
 
