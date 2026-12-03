@@ -365,7 +365,7 @@ namespace Jcreatepp.Editor.Preview
             }
         }
 
-        public void DrawViewport(Rect rect, bool interactive)
+        public void DrawViewport(Rect rect, bool interactive, bool showSendSignal = false)
         {
             if (stage == null) return;
             if (interactive && stage.HandleInput(rect) && repaint != null) repaint();
@@ -374,6 +374,15 @@ namespace Jcreatepp.Editor.Preview
                 ? new Quaternion((float)snapshot.Rotation[0], (float)snapshot.Rotation[1], (float)snapshot.Rotation[2], (float)snapshot.Rotation[3])
                 : Quaternion.identity;
             stage.Draw(rect, position, rotation);
+            if (!showSendSignal || Event.current.type != EventType.Repaint || snapshot == null) return;
+            for (var i = log.Count - 1; i >= 0 && snapshot.Time - log[i].Time < 0.8; i--)
+            {
+                if (log[i].Kind != "send") continue;
+                var badge = new Rect(rect.x + 6, rect.y + 6, 100, 20);
+                EditorGUI.DrawRect(badge, new Color(0.12f, 0.34f, 0.24f, 0.95f));
+                GUI.Label(badge, "メッセージ送信", EditorStyles.whiteMiniLabel);
+                break;
+            }
         }
 
         void Toolbar(float width)

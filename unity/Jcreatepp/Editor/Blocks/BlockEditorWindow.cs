@@ -603,12 +603,13 @@ namespace Jcreatepp.Editor.Blocks
             var wroteAt = writtenPaths.IndexOf(jsPath);
             if (File.Exists(full))
             {
-                // Asks unless the file is what this window wrote last time (not edited since) or already the new code.
                 var current = File.ReadAllText(full, Encoding.UTF8);
-                var ours = wroteAt >= 0 && writtenTexts[wroteAt] == current;
-                if (!ours && current != result.Code &&
-                    !EditorUtility.DisplayDialog("Jcreate++", "「" + jsPath + "」はもうあります" + (wroteAt >= 0 ? "（前に書き出したあとで変更されています）" : "") +
-                        "。ブロックから作ったコードで上書きしますか？", "上書きする", "やめる"))
+                var changedOutside = wroteAt >= 0 && writtenTexts[wroteAt] != current;
+                if (current != result.Code &&
+                    !EditorUtility.DisplayDialog("JavaScript を上書き", "「" + jsPath + "」を上書きします。" +
+                        (changedOutside ? "\n前回の書き出し後にファイルが変更されています。" : "") +
+                        "\nこの .js を使うすべてのアイテムに反映されます。Ctrl+Z でファイルの内容は戻せません。",
+                        "上書きする", "やめる"))
                 {
                     return null;
                 }
@@ -662,11 +663,21 @@ namespace Jcreatepp.Editor.Blocks
                 EditorUtility.DisplayDialog("Jcreate++", "先にヒエラルキーで、スクリプトを付けるオブジェクトを選んでください。", "OK");
                 return;
             }
+            if (ConvertedNow() && result.Ok && result.Code != "")
+            {
+                var missing = new List<string>();
+                foreach (var check in SetupChecks.WorldReferenceChecks(go, ScriptAnalysis.Analyze(result.Code)))
+                    if (!check.Ok) missing.Add(check.Text);
+                if (missing.Count > 0 &&
+                    !EditorUtility.DisplayDialog("送信先が未登録です",
+                        string.Join("\n", missing.ToArray()) + "\n\n未登録の送信先にはメッセージが届きません。",
+                        "先に保存して設定", "戻る")) return;
+            }
             var asset = WriteScript(false);
             if (asset == null) return;
             applyResult = ItemSetup.Apply(go, asset);
             applyTarget = go;
-            notice = "保存・設定できました。「" + go.name + "」に動きを付けました。シーンを Ctrl+S で保存し、Cluster へアップロードして確かめてください。元に戻す: Ctrl+Z";
+            notice = "保存・設定できました。「" + go.name + "」に動きを付けました。シーンを Ctrl+S で保存し、Cluster へアップロードして確かめてください。アイテムへの設定は Ctrl+Z で戻せます。";
         }
 
         static string ToAssetPath(string fullPath)
@@ -1680,7 +1691,7 @@ namespace Jcreatepp.Editor.Blocks
             }
             var previewRect = GUILayoutUtility.GetRect(width, width, 140f, 140f);
             if (inlinePreview != null && inlinePreviewKey == key)
-                inlinePreview.DrawViewport(previewRect, false);
+                inlinePreview.DrawViewport(previewRect, false, true);
             else if (Event.current.type == EventType.Repaint)
             {
                 if (exampleStill == null)
@@ -1968,7 +1979,7 @@ namespace Jcreatepp.Editor.Blocks
             using (new EditorGUI.DisabledScope(!canApply))
             {
                 var label = go != null && !EditorUtility.IsPersistent(go) ? "④ 保存して「" + go.name + "」に設定" : "④ 保存してオブジェクトに設定";
-                if (GUILayout.Button(new GUIContent(label, "コードを .js に書き出して、Item / Scriptable Item などを付けます（Ctrl+Z で戻せます）"), GUILayout.Height(26)))
+                if (GUILayout.Button(new GUIContent(label, "コードを .js に書き出して、Item / Scriptable Item などを付けます。Ctrl+Z で戻るのはアイテムへの設定です。"), GUILayout.Height(26)))
                 {
                     ApplyToSelection();
                     GUIUtility.ExitGUI();

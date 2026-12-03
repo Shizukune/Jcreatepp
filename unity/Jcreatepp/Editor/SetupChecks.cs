@@ -56,17 +56,7 @@ namespace Jcreatepp.Editor
                 }
             }
 
-            if (a.WorldItemReferenceIds.Count > 0)
-            {
-                var registered = RegisteredIds(target.GetComponent<WorldItemReferenceList>(), "worldItemReferences", "id");
-                foreach (var id in a.WorldItemReferenceIds)
-                {
-                    var ok = registered.Contains(id);
-                    checks.Add(new Check(ok, ok
-                        ? "参照「" + id + "」が World Item Reference List にあります"
-                        : "World Item Reference List に ID「" + id + "」で相手のアイテムを登録してください（ワールド専用）"));
-                }
-            }
+            checks.AddRange(WorldReferenceChecks(target, a));
 
             if (a.UsesRide)
             {
@@ -82,6 +72,19 @@ namespace Jcreatepp.Editor
             checks.Add(new Check(fits, "スクリプトの大きさ: " + a.Bytes.ToString("N0") + " / " + ScriptAnalysis.CraftItemMaxBytes.ToString("N0")
                 + " バイト（クラフトアイテムの上限）" + (fits ? "" : "。ワールドに置くアイテムとしては使えます")));
             return checks;
+        }
+
+        public static IEnumerable<Check> WorldReferenceChecks(GameObject target, ScriptAnalysis analysis)
+        {
+            if (target == null || analysis.WorldItemReferenceIds.Count == 0) yield break;
+            var registered = RegisteredIds(target.GetComponent<WorldItemReferenceList>(), "worldItemReferences", "id");
+            foreach (var id in analysis.WorldItemReferenceIds)
+            {
+                var ok = registered.Contains(id);
+                yield return new Check(ok, ok
+                    ? "参照「" + id + "」が World Item Reference List にあります"
+                    : "World Item Reference List に ID「" + id + "」で相手のアイテムを登録してください（ワールド専用）");
+            }
         }
 
         static Transform FindDescendant(Transform root, string name)

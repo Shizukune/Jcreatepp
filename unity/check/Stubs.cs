@@ -130,7 +130,7 @@ namespace UnityEditor
         public SerializedProperty FindPropertyRelative(string relativePropertyPath) { return null; }
     }
     public enum MessageType { None, Info, Warning, Error }
-    public static partial class EditorStyles { public static GUIStyle boldLabel, wordWrappedLabel, toolbar, toolbarButton, toolbarPopup, miniLabel, miniBoldLabel, wordWrappedMiniLabel, miniButton; }
+    public static partial class EditorStyles { public static GUIStyle boldLabel, wordWrappedLabel, toolbar, toolbarButton, toolbarPopup, miniLabel, miniBoldLabel, wordWrappedMiniLabel, miniButton, whiteMiniLabel; }
     public static partial class EditorGUILayout
     {
         public static Vector2 BeginScrollView(Vector2 scrollPosition, params GUILayoutOption[] options) { return scrollPosition; }
