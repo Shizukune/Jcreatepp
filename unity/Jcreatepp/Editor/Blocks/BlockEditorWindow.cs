@@ -1405,6 +1405,7 @@ namespace Jcreatepp.Editor.Blocks
             DrawReadyCard("押すと回転、もう一度で停止", "インタラクト時で開始・停止、毎フレームで回転します。", TemplateKind.Toggle);
             DrawReadyCard("上がってから元に戻る", "1秒かけて上がり、終わってから1秒かけて下がります。", TemplateKind.Sequence);
             DrawReadyCard("3秒待たないと押せないボタン", "クリックで1m上がり、次に押せるまで3秒待ちます。", TemplateKind.Cooldown);
+            DrawReadyCard("押したら合図を送る", "押すと指定アイテムに「合図」を送ります。送信先は Unity の World Item Reference List に登録します。", TemplateKind.Send);
             DrawReadyCard("合図を受けたら上に動く", "メッセージを受けると1m上がります。送る側と合図の名前を合わせます。", TemplateKind.Receive);
             GUILayout.Space(8);
             showPatterns = EditorGUILayout.Foldout(showPatterns, "自分で組むためのひな形", true);
@@ -1471,7 +1472,7 @@ namespace Jcreatepp.Editor.Blocks
             }
         }
 
-        enum TemplateKind { Interact, Toggle, Sequence, Conditional, Cooldown, Receive }
+        enum TemplateKind { Interact, Toggle, Sequence, Conditional, Cooldown, Send, Receive }
 
         static bool IsTemplate(string data)
         {
@@ -1552,7 +1553,13 @@ namespace Jcreatepp.Editor.Blocks
             else
             {
                 var interact = TemplateEvent("jcreatepp_on_interact");
-                if (kind == TemplateKind.Toggle)
+                if (kind == TemplateKind.Send)
+                {
+                    target = TemplateBlock("jcreatepp_send_message_to_item", "ITEM_NAME", "受け取るアイテム");
+                    target.Fields["MESSAGE"] = "合図";
+                    AppendTemplateAction(interact, target);
+                }
+                else if (kind == TemplateKind.Toggle)
                 {
                     var name = UnusedTemplateName("FLAG_NAME", "動作中");
                     var toggle = TemplateBlock("jcreatepp_set_flag", "FLAG_NAME", name);
@@ -1584,8 +1591,9 @@ namespace Jcreatepp.Editor.Blocks
                 }
             }
 
-            target.Extra["data"] = "jcreatepp.template." + (kind == TemplateKind.Conditional ? "condition" :
-                kind == TemplateKind.Cooldown ? "cooldown" : kind == TemplateKind.Toggle ? "toggle" : "action");
+            if (kind != TemplateKind.Send)
+                target.Extra["data"] = "jcreatepp.template." + (kind == TemplateKind.Conditional ? "condition" :
+                    kind == TemplateKind.Cooldown ? "cooldown" : kind == TemplateKind.Toggle ? "toggle" : "action");
             ws.Relink();
             LoadMissingShapes(ws);
             canvasLayout = layout.Layout(ws.Tops);
@@ -1602,6 +1610,7 @@ namespace Jcreatepp.Editor.Blocks
 
         void FillReady(BlockNode target, TemplateKind kind)
         {
+            if (kind == TemplateKind.Send) return;
             if (kind == TemplateKind.Conditional)
                 target.SlotOrNew("CONDITION").Block = TemplateBlock("jcreatepp_bool_literal", "VALUE", "true");
             if (kind == TemplateKind.Toggle)
@@ -1786,6 +1795,7 @@ namespace Jcreatepp.Editor.Blocks
             var hint = kind == TemplateKind.Conditional ? "条件が成立する例で箱を上げます。" :
                 kind == TemplateKind.Toggle ? "クリックを2回再現し、回転の開始と停止を見せます。" :
                 kind == TemplateKind.Cooldown ? "連打しても動かず、3秒後のクリックでまた動きます。" :
+                kind == TemplateKind.Send ? "送信は「位置・変数・ログ」のログで確認できます。" :
                 kind == TemplateKind.Receive ? "「合図」が届くと、箱が上がります。" : "";
             var cues = kind == TemplateKind.Toggle ? new[] { 0.5, 2.5 } :
                 kind == TemplateKind.Cooldown ? new[] { 0.5, 1.25, 3.75 } : new[] { 0.5 };
