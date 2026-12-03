@@ -1405,7 +1405,7 @@ namespace Jcreatepp.Editor.Blocks
             DrawReadyCard("押すと回転、もう一度で停止", "インタラクト時で開始・停止、毎フレームで回転します。", TemplateKind.Toggle);
             DrawReadyCard("上がってから元に戻る", "1秒かけて上がり、終わってから1秒かけて下がります。", TemplateKind.Sequence);
             DrawReadyCard("3秒待たないと押せないボタン", "クリックで1m上がり、次に押せるまで3秒待ちます。", TemplateKind.Cooldown);
-            DrawReadyCard("押したら合図を送る", "押すと指定アイテムに「合図」を送ります。送信先は Unity の World Item Reference List に登録します。", TemplateKind.Send);
+            DrawReadyCard("押したら合図を送る", "押すと指定した相手にメッセージを送ります。", TemplateKind.Send);
             DrawReadyCard("合図を受けたら上に動く", "メッセージを受けると1m上がります。送る側と合図の名前を合わせます。", TemplateKind.Receive);
             GUILayout.Space(8);
             showPatterns = EditorGUILayout.Foldout(showPatterns, "自分で組むためのひな形", true);
@@ -1701,6 +1701,12 @@ namespace Jcreatepp.Editor.Blocks
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
             GUILayout.Label(title, EditorStyles.boldLabel);
             GUILayout.Label(description, smallWrap);
+            if (kind == TemplateKind.Send)
+            {
+                GUILayout.Label("① 別のアイテムに「合図を受けたら上に動く」を設定します。", smallWrap);
+                GUILayout.Label("② 送信側の Inspector で World Item Reference List に受信側を登録します。", smallWrap);
+                GUILayout.Label("③ 送信ブロックの「指定アイテム」に、その参照名を入れます。メッセージ名は両方でそろえます。", smallWrap);
+            }
             var key = "ready:" + kind;
             EnsureExample(key, kind, true);
             if (DrawExample(key)) QueueExample(key, () => ShowTemplatePreview(title, kind, key));
@@ -1717,6 +1723,8 @@ namespace Jcreatepp.Editor.Blocks
             canvasLayout = layout.Layout(ws.Tops);
             Reveal(target.Id);
             Commit("テンプレート「" + title + "」を追加");
+            if (kind == TemplateKind.Send)
+                notice = "「指定アイテム」には、送信側の World Item Reference List に登録した相手の参照名を入れてください。受信側でも同じメッセージ名を使います。";
             GUIUtility.ExitGUI();
         }
 
