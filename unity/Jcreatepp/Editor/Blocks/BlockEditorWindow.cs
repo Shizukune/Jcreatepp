@@ -59,6 +59,7 @@ namespace Jcreatepp.Editor.Blocks
         Vector2 examplePreviewScroll;
         string activeExampleKey;
         bool examplePinned;
+        bool expandPreview;
         Action pendingExample;
         JavaScriptAsset lastWrittenScript;
         [SerializeField] bool showCode;
@@ -968,6 +969,8 @@ namespace Jcreatepp.Editor.Blocks
             if (e.type == EventType.MouseMove) pendingExample = null;
             windowMouse = e.mousePosition;
             var resultW = position.width < 1000 ? 280 : ResultWidth;
+            if (expandPreview && (preview != null || examplePreview != null))
+                resultW = Math.Max(resultW, Math.Min(position.width * 0.5f, position.width - PaletteWidth - 200f));
             paletteRect = new Rect(0, ToolbarHeight, PaletteWidth, position.height - ToolbarHeight);
             resultRect = new Rect(position.width - resultW, ToolbarHeight, resultW, position.height - ToolbarHeight);
             canvasRect = new Rect(PaletteWidth, ToolbarHeight, position.width - PaletteWidth - resultW, position.height - ToolbarHeight);
@@ -1804,7 +1807,8 @@ namespace Jcreatepp.Editor.Blocks
                 EditorGUILayout.LabelField("ループ再生中。再生ボタンで一時停止できます。", EditorStyles.wordWrappedMiniLabel);
                 if (examplePreviewHint != "") EditorGUILayout.LabelField(examplePreviewHint, EditorStyles.wordWrappedMiniLabel);
                 if (notice != "") EditorGUILayout.HelpBox(notice, MessageType.Info);
-                examplePreview.Draw(resultRect.width - 22f, true);
+                DrawPreviewSizeButton();
+                examplePreview.Draw(resultRect.width - 22f, true, expandPreview);
                 EditorGUILayout.EndScrollView();
                 GUILayout.EndArea();
                 return;
@@ -1931,7 +1935,8 @@ namespace Jcreatepp.Editor.Blocks
                     preview = null;
                     GUIUtility.ExitGUI();
                 }
-                preview.Draw(resultRect.width - 22f, true);
+                DrawPreviewSizeButton();
+                preview.Draw(resultRect.width - 22f, true, expandPreview);
                 EditorGUILayout.Space();
             }
 
@@ -1973,6 +1978,14 @@ namespace Jcreatepp.Editor.Blocks
             EditorGUILayout.EndVertical();
             EditorGUILayout.EndScrollView();
             GUILayout.EndArea();
+        }
+
+        void DrawPreviewSizeButton()
+        {
+            if (!GUILayout.Button(expandPreview ? "元の大きさに戻す" : "プレビューを広げる", EditorStyles.miniButton)) return;
+            expandPreview = !expandPreview;
+            Repaint();
+            GUIUtility.ExitGUI();
         }
 
         void DrawSetup(string setupJson)
