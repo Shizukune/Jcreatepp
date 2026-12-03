@@ -21,7 +21,7 @@ namespace Jcreatepp.Editor.Blocks
     public sealed class BlockEditorWindow : EditorWindow
     {
         const float ToolbarHeight = 21;
-        const float PaletteWidth = 300;
+        const float PaletteWidth = 340;
         const float ResultWidth = 340;
         const float SnapRadius = 28;
         const float DragThreshold = 4;
@@ -111,7 +111,7 @@ namespace Jcreatepp.Editor.Blocks
         {
             var window = GetWindow<BlockEditorWindow>();
             window.titleContent = new GUIContent("Jcreate++ ブロック");
-            window.minSize = new Vector2(870, 420);
+            window.minSize = new Vector2(950, 420);
             window.Show();
         }
 
@@ -969,11 +969,12 @@ namespace Jcreatepp.Editor.Blocks
             if (e.type == EventType.MouseMove) pendingExample = null;
             windowMouse = e.mousePosition;
             var resultW = position.width < 1000 ? 280 : ResultWidth;
-            if (expandPreview && (preview != null || examplePreview != null))
-                resultW = Math.Max(resultW, Math.Min(position.width * 0.5f, position.width - PaletteWidth - 200f));
-            paletteRect = new Rect(0, ToolbarHeight, PaletteWidth, position.height - ToolbarHeight);
+            var paletteW = Math.Min(PaletteWidth, Math.Max(250f, position.width - resultW - 290f));
+            if (expandPreview && (preview != null || (examplePreview != null && examplePinned)))
+                resultW = Math.Max(resultW, Math.Min(position.width * 0.5f, position.width - paletteW - 200f));
+            paletteRect = new Rect(0, ToolbarHeight, paletteW, position.height - ToolbarHeight);
             resultRect = new Rect(position.width - resultW, ToolbarHeight, resultW, position.height - ToolbarHeight);
-            canvasRect = new Rect(PaletteWidth, ToolbarHeight, position.width - PaletteWidth - resultW, position.height - ToolbarHeight);
+            canvasRect = new Rect(paletteW, ToolbarHeight, position.width - paletteW - resultW, position.height - ToolbarHeight);
 
             DrawToolbar();
             if (!EnsureCore())
@@ -1307,6 +1308,7 @@ namespace Jcreatepp.Editor.Blocks
                 {
                     category = i;
                     paletteScroll = Vector2.zero;
+                    if (!examplePinned) CloseExamplePreview();
                 }
             }
             GUILayout.Space(4);
@@ -1378,7 +1380,7 @@ namespace Jcreatepp.Editor.Blocks
         void DrawPartsContent()
         {
             GUILayout.Label("まずは見本を選んでみよう", EditorStyles.boldLabel);
-            GUILayout.Label("ブロック見本にマウスを乗せると、右で動きが繰り返し再生されます。", smallWrap);
+            GUILayout.Label("ブロック見本にマウスを乗せると、その下で動きが繰り返し再生されます。", smallWrap);
             GUILayout.Label("ブロックの組み方を覚えていなくても、追加して数字を変えるだけで試せます。追加したブロックは中央で大きく見られます。", smallWrap);
             DrawReadyCard("クリックで上に動く", "押すたびに1m上がります。高さは y の数字で変更できます。", TemplateKind.Interact);
             DrawReadyCard("押すと回転、もう一度で停止", "インタラクト時で開始・停止、毎フレームで回転します。", TemplateKind.Toggle);
@@ -1648,6 +1650,11 @@ namespace Jcreatepp.Editor.Blocks
                 GUI.matrix = previous;
                 GUI.EndGroup();
             }
+            if (examplePreview != null && !examplePinned && activeExampleKey == key)
+            {
+                GUILayout.Label("動きの見本（ループ再生）", smallWrap);
+                examplePreview.DrawViewport(GUILayoutUtility.GetRect(width, width, 140f, 140f), false);
+            }
             return hovered;
         }
 
@@ -1766,7 +1773,7 @@ namespace Jcreatepp.Editor.Blocks
                 Repaint();
                 return;
             }
-            if (preview != null) preview.Pause();
+            if (pinned && preview != null) preview.Pause();
             if (examplePreview == null)
             {
                 examplePreview = new PreviewPanel();
@@ -1795,7 +1802,7 @@ namespace Jcreatepp.Editor.Blocks
         void DrawResults()
         {
             GUILayout.BeginArea(resultRect, EditorStyles.helpBox);
-            if (examplePreview != null)
+            if (examplePreview != null && examplePinned)
             {
                 if (GUILayout.Button("編集中の動きに戻る", EditorStyles.miniButton))
                 {

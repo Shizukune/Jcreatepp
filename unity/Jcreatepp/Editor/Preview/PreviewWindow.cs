@@ -336,15 +336,7 @@ namespace Jcreatepp.Editor.Preview
             }
             var viewportHeight = expanded ? 300f : 200f;
             var rect = GUILayoutUtility.GetRect(180f, 10000f, embedded ? viewportHeight : 220f, embedded ? viewportHeight : 320f);
-            if (stage != null)
-            {
-                if (stage.HandleInput(rect) && repaint != null) repaint();
-                var position = snapshot != null ? new Vector3((float)snapshot.Position[0], (float)snapshot.Position[1], (float)snapshot.Position[2]) : Vector3.zero;
-                var rotation = snapshot != null
-                    ? new Quaternion((float)snapshot.Rotation[0], (float)snapshot.Rotation[1], (float)snapshot.Rotation[2], (float)snapshot.Rotation[3])
-                    : Quaternion.identity;
-                stage.Draw(rect, position, rotation);
-            }
+            DrawViewport(rect, true);
             EditorGUILayout.LabelField("ドラッグで視点を回転 · ホイールで拡大・縮小", EditorStyles.wordWrappedMiniLabel);
             if (!embedded && notice != "") EditorGUILayout.HelpBox(notice, MessageType.None);
             if (problem != "") EditorGUILayout.HelpBox(problem, MessageType.Error);
@@ -371,6 +363,17 @@ namespace Jcreatepp.Editor.Preview
                 HelpSection();
                 Footer();
             }
+        }
+
+        public void DrawViewport(Rect rect, bool interactive)
+        {
+            if (stage == null) return;
+            if (interactive && stage.HandleInput(rect) && repaint != null) repaint();
+            var position = snapshot != null ? new Vector3((float)snapshot.Position[0], (float)snapshot.Position[1], (float)snapshot.Position[2]) : Vector3.zero;
+            var rotation = snapshot != null
+                ? new Quaternion((float)snapshot.Rotation[0], (float)snapshot.Rotation[1], (float)snapshot.Rotation[2], (float)snapshot.Rotation[3])
+                : Quaternion.identity;
+            stage.Draw(rect, position, rotation);
         }
 
         void Toolbar(float width)
