@@ -77,13 +77,26 @@ namespace Jcreatepp.Editor
         public static IEnumerable<Check> WorldReferenceChecks(GameObject target, ScriptAnalysis analysis)
         {
             if (target == null || analysis.WorldItemReferenceIds.Count == 0) yield break;
-            var registered = RegisteredIds(target.GetComponent<WorldItemReferenceList>(), "worldItemReferences", "id");
+            var references = target.GetComponent<WorldItemReferenceList>();
+            var registered = new HashSet<string>();
+            var assigned = new HashSet<string>();
+            if (references != null)
+            {
+                foreach (var entry in references.WorldItemReferences)
+                {
+                    if (entry == null) continue;
+                    registered.Add(entry.Id);
+                    if (entry.Item as Object != null) assigned.Add(entry.Id);
+                }
+            }
             foreach (var id in analysis.WorldItemReferenceIds)
             {
-                var ok = registered.Contains(id);
-                yield return new Check(ok, ok
-                    ? "参照「" + id + "」が World Item Reference List にあります"
-                    : "World Item Reference List に ID「" + id + "」で相手のアイテムを登録してください（ワールド専用）");
+                if (assigned.Contains(id))
+                    yield return new Check(true, "参照「" + id + "」に相手のアイテムが設定されています");
+                else if (registered.Contains(id))
+                    yield return new Check(false, "World Item Reference List の ID「" + id + "」はありますが、相手のアイテムが未設定です（None）。");
+                else
+                    yield return new Check(false, "World Item Reference List に ID「" + id + "」で相手のアイテムを登録してください（ワールド専用）");
             }
         }
 

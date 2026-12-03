@@ -669,8 +669,8 @@ namespace Jcreatepp.Editor.Blocks
                 foreach (var check in SetupChecks.WorldReferenceChecks(go, ScriptAnalysis.Analyze(result.Code)))
                     if (!check.Ok) missing.Add(check.Text);
                 if (missing.Count > 0 &&
-                    !EditorUtility.DisplayDialog("送信先が未登録です",
-                        string.Join("\n", missing.ToArray()) + "\n\n未登録の送信先にはメッセージが届きません。",
+                    !EditorUtility.DisplayDialog("送信先の設定を確認してください",
+                        string.Join("\n", missing.ToArray()) + "\n\n設定が揃っていない送信先にはメッセージが届きません。",
                         "先に保存して設定", "戻る")) return;
             }
             var asset = WriteScript(false);

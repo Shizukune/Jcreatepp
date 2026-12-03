@@ -380,7 +380,7 @@ namespace Jcreatepp.Editor.Preview
                 if (log[i].Kind != "send") continue;
                 var badge = new Rect(rect.x + 6, rect.y + 6, 100, 20);
                 EditorGUI.DrawRect(badge, new Color(0.12f, 0.34f, 0.24f, 0.95f));
-                GUI.Label(badge, "メッセージ送信", EditorStyles.whiteMiniLabel);
+                GUI.Label(badge, "送信を再現", EditorStyles.whiteMiniLabel);
                 break;
             }
         }
