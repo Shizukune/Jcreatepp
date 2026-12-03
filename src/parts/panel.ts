@@ -1,8 +1,8 @@
 /**
- * Parts tab (B) of the 3D preview: part cards; the selected card shows its motion sample,
- * parameters and 「ブロックを追加」. Blockly is changed only through insertPart (one undo step).
+ * Parts tab of the 3D preview: hovering a card plays its default motion sample;
+ * selecting a card opens its parameters and 「ブロックを追加」.
  *
- * The sample uses the block demo renderer (one shared WebGL canvas), so only the selected card
+ * The sample uses the block demo renderer (one shared WebGL canvas), so only one card
  * plays, and only while the parts tab is on screen.
  */
 
@@ -23,15 +23,14 @@ function esc(s: string): string {
 export function createPartsPanel(root: HTMLElement, ws: Blockly.WorkspaceSvg, isVisible: () => boolean): PartsPanel {
   const groups = [['single', 'ひとつの動き'], ['set', 'ギミック一式']] as const;
   root.innerHTML = `
-    <p class="pvMuted">部品を選ぶと動きの見本が出ます。「ブロックを追加」で、左のブロック画面に普通のブロックとして入ります（元に戻す: Ctrl+Z）。</p>
+    <p class="pvMuted">マウスを乗せると、カードの下で初期値の動きが繰り返し再生されます。カードを押すと数値を設定できます。</p>
     ${groups.map(([size, label]) => `<h3>${label}</h3><div class="partsCards">${PARTS.filter((p) => p.size === size)
-      .map((p) => `<button type="button" class="partsCard" data-part="${p.id}" aria-describedby="partsWhy-${p.id}">
+      .map((p) => `<div class="partsCardWrap"><button type="button" class="partsCard" data-part="${p.id}" aria-describedby="partsWhy-${p.id}">
         <span class="partsCardName">${esc(p.label)}</span>
         <span class="partsCardDesc">${esc(p.description)}</span>
         <span class="partsWhy" id="partsWhy-${p.id}"></span>
-      </button>`).join('')}</div>`).join('')}
+      </button></div>`).join('')}</div>`).join('')}
     <div class="partsDetail" hidden>
-      <div class="demoFrame partsDemo" style="width:240px;height:150px"></div>
       <div class="partsParams"></div>
       <div class="partsRow"><button type="button" data-add>ブロックを追加</button></div>
       <div class="partsMsg" role="status"></div>
@@ -39,13 +38,15 @@ export function createPartsPanel(root: HTMLElement, ws: Blockly.WorkspaceSvg, is
     </div>
   `;
   const detail = root.querySelector('.partsDetail') as HTMLDivElement;
-  const demoFrame = root.querySelector('.partsDemo') as HTMLDivElement;
+  const demoFrame = document.createElement('div');
+  demoFrame.className = 'demoFrame partsDemo';
   const paramsEl = root.querySelector('.partsParams') as HTMLDivElement;
   const addBtn = root.querySelector('[data-add]') as HTMLButtonElement;
   const msg = root.querySelector('.partsMsg') as HTMLDivElement;
   const warn = root.querySelector('.partsWarn') as HTMLDivElement;
 
   let part: Part | null = null;
+  let samplePart: Part | null = null;
   let values: PartValues = {};
   let demoRun = 0;
 
@@ -73,10 +74,10 @@ export function createPartsPanel(root: HTMLElement, ws: Blockly.WorkspaceSvg, is
   }
 
   function playSample() {
-    if (!part) return;
+    if (!samplePart) return;
     const run = ++demoRun;
-    const current = part;
-    const alive = () => run === demoRun && part === current && isVisible() && !detail.hidden && demoFrame.isConnected;
+    const current = samplePart;
+    const alive = () => run === demoRun && samplePart === current && isVisible() && demoFrame.isConnected;
     demoFrame.replaceChildren();
     demoFrame.classList.remove('demoUnavailable');
     import('../demos/demoRenderer')
@@ -92,6 +93,15 @@ export function createPartsPanel(root: HTMLElement, ws: Blockly.WorkspaceSvg, is
       });
   }
 
+  function showSample(id: string) {
+    const next = PARTS.find((p) => p.id === id);
+    const card = root.querySelector(`[data-part="${id}"]`);
+    if (!next || !card) return;
+    samplePart = next;
+    card.after(demoFrame);
+    playSample();
+  }
+
   function select(id: string) {
     part = PARTS.find((p) => p.id === id) ?? null;
     for (const c of root.querySelectorAll('[data-part]')) c.classList.toggle('pvSelected', c.getAttribute('data-part') === id);
@@ -101,7 +111,7 @@ export function createPartsPanel(root: HTMLElement, ws: Blockly.WorkspaceSvg, is
     paramsEl.replaceChildren(...part.params.map(paramInput));
     msg.textContent = '';
     refresh();
-    playSample();
+    showSample(id);
   }
 
   /** Marks parts that cannot be added now: one short line on the card, the full reason under the selected one. */
@@ -119,6 +129,13 @@ export function createPartsPanel(root: HTMLElement, ws: Blockly.WorkspaceSvg, is
     const card = (e.target as HTMLElement).closest('[data-part]');
     if (card) select(card.getAttribute('data-part')!);
   });
+  for (const card of root.querySelectorAll('[data-part]')) {
+    card.addEventListener('pointerenter', (event) => {
+      if ((event as PointerEvent).pointerType !== 'mouse') return;
+      const id = card.getAttribute('data-part')!;
+      if (samplePart?.id !== id || !demoFrame.querySelector('canvas')) showSample(id);
+    });
+  }
 
   // Kept enabled: pressing it when the part cannot be added explains why, next to the button.
   addBtn.addEventListener('click', () => {
