@@ -8,7 +8,8 @@ for (const kind of ['Interact', 'Toggle', 'Sequence', 'Conditional', 'Cooldown',
     const text = fs.readFileSync(path.join(process.argv[2], `${kind}-${mode}.json`), 'utf8');
     const result = ctx.JcreateppCore.convert(text);
     if (!result.ok || result.errors.length || !result.code) throw new Error(`${kind}-${mode}: ${result.error} ${result.errors}`);
-    if (kind === 'Send' && (!result.code.includes('$.onInteract') || !result.code.includes('.send("合図"'))) {
+    if (kind === 'Send' && (!result.code.includes('$.onInteract') ||
+        !result.code.includes('$.worldItemReference("receiver")') || !result.code.includes('.send("合図"'))) {
       throw new Error(`Send-${mode}: expected click to send 合図`);
     }
   }

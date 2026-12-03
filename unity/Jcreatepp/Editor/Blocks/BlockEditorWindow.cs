@@ -1555,7 +1555,7 @@ namespace Jcreatepp.Editor.Blocks
                 var interact = TemplateEvent("jcreatepp_on_interact");
                 if (kind == TemplateKind.Send)
                 {
-                    target = TemplateBlock("jcreatepp_send_message_to_item", "ITEM_NAME", "受け取るアイテム");
+                    target = TemplateBlock("jcreatepp_send_message_to_item", "ITEM_NAME", "receiver");
                     target.Fields["MESSAGE"] = "合図";
                     AppendTemplateAction(interact, target);
                 }
@@ -1704,7 +1704,7 @@ namespace Jcreatepp.Editor.Blocks
             if (kind == TemplateKind.Send)
             {
                 GUILayout.Label("① 別のアイテムに「合図を受けたら上に動く」を設定します。", smallWrap);
-                GUILayout.Label("② 送信側の Inspector で World Item Reference List に受信側を登録します。", smallWrap);
+                GUILayout.Label("② 送信側の Inspector で World Item Reference List に、ID「receiver」で受信側を登録します。", smallWrap);
                 GUILayout.Label("③ 送信ブロックの「指定アイテム」に、その参照名を入れます。メッセージ名は両方でそろえます。", smallWrap);
             }
             var key = "ready:" + kind;
