@@ -100,6 +100,19 @@ namespace Jcreatepp.Editor
             }
         }
 
+        public static List<string> AssignedWorldReferenceIds(GameObject target)
+        {
+            var ids = new HashSet<string>();
+            var references = target != null ? target.GetComponent<WorldItemReferenceList>() : null;
+            if (references != null)
+                foreach (var entry in references.WorldItemReferences)
+                    if (entry != null && !string.IsNullOrWhiteSpace(entry.Id) && entry.Item as Object != null)
+                        ids.Add(entry.Id);
+            var sorted = new List<string>(ids);
+            sorted.Sort(System.StringComparer.Ordinal);
+            return sorted;
+        }
+
         static Transform FindDescendant(Transform root, string name)
         {
             foreach (Transform child in root)
