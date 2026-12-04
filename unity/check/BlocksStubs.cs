@@ -65,6 +65,7 @@ namespace UnityEngine
         public static Matrix4x4 matrix;
         public static void Label(Rect position, string text, GUIStyle style) { }
         public static void Label(Rect position, GUIContent content) { }
+        public static void Label(Rect position, GUIContent content, GUIStyle style) { }
         public static bool Toggle(Rect position, bool value, GUIContent content, GUIStyle style) { return value; }
         public static void DrawTexture(Rect position, Texture image, ScaleMode scaleMode, bool alphaBlend, float imageAspect, Color color, float borderWidth, float borderRadius) { }
         public static void BeginGroup(Rect position) { }
@@ -115,7 +116,8 @@ namespace UnityEditor
     {
         public static int DisplayDialogComplex(string title, string message, string ok, string cancel, string alt) { return 0; }
         public static Object InstanceIDToObject(int instanceID) { return null; }
-        public static string SaveFilePanelInProject(string title, string defaultName, string extension, string message, string path) { return null; }
+        public static string SaveFilePanelResult;
+        public static string SaveFilePanelInProject(string title, string defaultName, string extension, string message, string path) { return SaveFilePanelResult; }
     }
     public static partial class AssetDatabase
     {

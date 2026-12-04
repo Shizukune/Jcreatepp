@@ -40,6 +40,25 @@ class BeginnerTemplatesCheck
             !(bool)needsTargetCopy.Invoke(detached, new object[] { newTarget }))
             throw new Exception("assigning an initial target must preserve opened blocks and require a separate save");
         Console.WriteLine("target switch: old blocks and file path cleared");
+        var sourcePath = Path.GetFullPath(Path.Combine(args[0], "protected-source.json"));
+        File.WriteAllText(sourcePath, "original source");
+        sourcePath = sourcePath.Replace('\\', '/');
+        type.GetField("assetPath", flags).SetValue(detached, sourcePath);
+        // The stub save dialog cancels: neither the source nor the current save path may change.
+        if ((bool)type.GetMethod("Save", flags).Invoke(detached, new object[] { false }) ||
+            File.ReadAllText(sourcePath) != "original source" ||
+            (string)type.GetField("assetPath", flags).GetValue(detached) != sourcePath)
+            throw new Exception("cancelled draft save must preserve the other item's source");
+        Console.WriteLine("draft save: cancellation preserves the original source and editor path");
+        UnityEditor.EditorUtility.SaveFilePanelResult = sourcePath;
+        try
+        {
+            if ((bool)type.GetMethod("Save", flags).Invoke(detached, new object[] { false }) ||
+                File.ReadAllText(sourcePath) != "original source")
+                throw new Exception("draft save must reject the original source path");
+        }
+        finally { UnityEditor.EditorUtility.SaveFilePanelResult = null; }
+        Console.WriteLine("draft save: original source path is rejected");
         foreach (var name in new[] { "Interact", "Toggle", "Sequence", "Conditional", "Cooldown", "Send", "Receive" })
         {
             var window = new BlockEditorWindow();

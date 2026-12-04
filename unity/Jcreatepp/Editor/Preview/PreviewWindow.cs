@@ -96,6 +96,11 @@ namespace Jcreatepp.Editor.Preview
         int nextLoopCue;
         string loopMessage;
 
+        public string Error
+        {
+            get { return problem != "" ? problem : snapshot != null ? snapshot.LastError : ""; }
+        }
+
         public void PlayLoop(string code, double seconds, double[] cues, string message)
         {
             ShowCode(code, true, message);

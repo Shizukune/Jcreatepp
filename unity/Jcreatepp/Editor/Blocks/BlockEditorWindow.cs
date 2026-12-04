@@ -560,14 +560,24 @@ namespace Jcreatepp.Editor.Blocks
         bool Save(bool choosePlace)
         {
             var path = assetPath;
-            if (choosePlace || path == "")
+            var usingOtherSource = editingTarget != null && NeedsTargetCopy(editingTarget);
+            if (choosePlace || path == "" || usingOtherSource)
             {
                 if (!AssetDatabase.IsValidFolder(SaveFolder)) AssetDatabase.CreateFolder("Assets", Path.GetFileName(SaveFolder));
                 var folder = path != "" ? Path.GetDirectoryName(path) : SaveFolder;
-                var name = path != "" ? Path.GetFileNameWithoutExtension(path) : "jcreatepp_blocks";
+                var name = usingOtherSource ? editingTarget.name + "_motion" :
+                    path != "" ? Path.GetFileNameWithoutExtension(path) : "jcreatepp_blocks";
+                foreach (var invalid in Path.GetInvalidFileNameChars()) name = name.Replace(invalid, '_');
                 path = EditorUtility.SaveFilePanelInProject("Jcreate++ のブロックを保存", name, "json",
                     "ブロックのファイル（.json）の保存先を選んでください。Web 版の「ブロックを開く」でも開けます。", folder);
                 if (string.IsNullOrEmpty(path)) return false;
+            }
+            path = path.Replace('\\', '/');
+            if (usingOtherSource && string.Equals(path, assetPath, StringComparison.OrdinalIgnoreCase))
+            {
+                EditorUtility.DisplayDialog("別の名前で保存してください",
+                    "開いた元のファイルを残すため、別の保存先を選んでください。", "OK");
+                return false;
             }
             var w = Workspace();
             try
@@ -1747,7 +1757,12 @@ namespace Jcreatepp.Editor.Blocks
             }
             var previewRect = GUILayoutUtility.GetRect(width, width, 140f, 140f);
             if (inlinePreview != null && inlinePreviewKey == key)
-                inlinePreview.DrawViewport(previewRect, false, true);
+            {
+                if (inlinePreview.Error != "")
+                    GUI.Label(previewRect, new GUIContent("見本を再生できません。\n" + inlinePreview.Error,
+                        inlinePreview.Error), EditorStyles.helpBox);
+                else inlinePreview.DrawViewport(previewRect, false, true);
+            }
             else if (Event.current.type == EventType.Repaint)
             {
                 if (exampleStill == null)
