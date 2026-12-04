@@ -22,6 +22,29 @@ const fixtureDir = path.resolve(__dirname, '../../test/fixtures');
 const plainSend = () => b('jcreatepp_send_message_to_item', { fields: { ITEM_NAME: 'door', MESSAGE: 'open' } });
 const sendCount = (r: ReturnType<typeof createRunner>) => r.log.filter(l => l.type === 'send').length;
 
+test('repeated sends warn without blocking code generation; edge guards and single events do not', () => {
+  const wrap = (type: string, action: any) => b(type, { inputs: type.startsWith('jcreatepp_if') ? { CONDITION: bool(true) } : {}, stmts: { DO: [action] } });
+  const cases: [string, any[], boolean][] = [
+    ['jcreatepp_on_update', [plainSend()], true],
+    ['jcreatepp_on_update', [wrap('jcreatepp_if', plainSend())], true],
+    ['jcreatepp_on_update', [wrap('jcreatepp_if_edge', plainSend())], false],
+    ['jcreatepp_on_interact', [plainSend()], false],
+    ['jcreatepp_on_interact', [wrap('jcreatepp_sequence', wrap('jcreatepp_run_for_seconds', plainSend()))], true],
+    ['jcreatepp_on_interact', [wrap('jcreatepp_sequence', plainSend())], false],
+    ['jcreatepp_on_interact', [wrap('jcreatepp_sequence', wrap('jcreatepp_if_edge', wrap('jcreatepp_run_for_seconds', plainSend())))], true],
+    ['jcreatepp_on_interact', [wrap('jcreatepp_sequence', wrap('jcreatepp_run_for_seconds', wrap('jcreatepp_if_edge', plainSend())))], false],
+    ['jcreatepp_on_update', [b('jcreatepp_send_message_to_item_once', { fields: { ITEM_NAME: 'door', MESSAGE: 'open' }, inputs: { CONDITION: bool(true) } })], false],
+  ];
+  for (const [event, body, expected] of cases) {
+    const state = workspace(onEvent(event, body));
+    const ws = loadWorkspace(state);
+    const warnings = [...collectWarnings(ws).values()];
+    assert.equal(warnings.some(text => text?.includes('この送信は毎フレーム')), expected, JSON.stringify(state));
+    ws.dispose();
+  }
+  assert.ok(generateCode(workspace(onEvent('jcreatepp_on_update', [plainSend()]))).includes('.send('));
+});
+
 test('plain send is an action: every interaction sends without a condition or latch', () => {
   const code = generateCode(workspace(onEvent('jcreatepp_on_interact', [plainSend()])));
   assert.ok(!code.includes('__jpp_send_once_'));

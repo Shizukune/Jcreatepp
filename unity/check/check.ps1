@@ -16,6 +16,8 @@
 # <folder> holds the .NET Framework builds from NuGet: Jint.dll (4.17.0, lib/net462),
 # Acornima.dll (1.7.0, lib/net462), System.Memory.dll (4.5.5), System.Buffers.dll (4.5.1),
 # System.Numerics.Vectors.dll (4.5.0), System.Runtime.CompilerServices.Unsafe.dll (6.0.0, lib/net461).
+# Do not pass unity/Jcreatepp/Editor/Preview/Plugins: those are for Unity (.NET Standard 2.1),
+# which this .NET Framework harness cannot load. This is not an error in the Unity package.
 param([string]$JintDir)
 
 $ErrorActionPreference = 'Stop'
@@ -54,6 +56,10 @@ if (-not $JintDir) {
 }
 
 Get-ChildItem (Join-Path $JintDir '*.dll') | Copy-Item -Destination $out -Force
+& $csc -nologo -langversion:5 "-out:$out\FrameworkDependencyCheck.exe" (Join-Path $PSScriptRoot 'FrameworkDependencyCheck.cs')
+if ($LASTEXITCODE -ne 0) { throw 'framework dependency check does not compile' }
+& "$out\FrameworkDependencyCheck.exe" $JintDir
+if ($LASTEXITCODE -ne 0) { throw 'Use .NET Framework DLLs for -JintDir (see the package versions at the top of this script).' }
 $gac = Join-Path $env:WINDIR 'Microsoft.NET\assembly\GAC_MSIL'
 $netstandard = (Get-ChildItem (Join-Path $gac 'netstandard\*\netstandard.dll') | Select-Object -First 1).FullName
 $runtime = (Get-ChildItem (Join-Path $gac 'System.Runtime\*\System.Runtime.dll') | Select-Object -First 1).FullName

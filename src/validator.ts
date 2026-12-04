@@ -277,6 +277,20 @@ function validateMessageBlock(
     warn(block, warning);
   }
 
+  if (block.type !== 'jcreatepp_on_receive' && !block.type.endsWith('_once') &&
+      (block.getFieldValue('ITEM_NAME') == null || String(block.getFieldValue('ITEM_NAME')).trim() !== '')) {
+    let parent = block.getSurroundParent();
+    while (parent) {
+      // An edge guard around the action limits execution. A loop inside that guard still repeats.
+      if (parent.type === 'jcreatepp_if_edge' || parent.type === 'jcreatepp_sequence') break;
+      if (parent.type === 'jcreatepp_on_update' || parent.type === 'jcreatepp_run_for_seconds') {
+        warn(block, 'この送信は毎フレーム実行されます。条件が成立している間も繰り返し送り、送信制限や受信側の連続動作につながります。成立時だけ送る場合は「もし〜になった瞬間だけ実行」、間隔を空ける場合はクールダウンを使ってください。');
+        break;
+      }
+      parent = parent.getSurroundParent();
+    }
+  }
+
   if (
     block.type === 'jcreatepp_send_message_to_item' ||
     block.type === 'jcreatepp_send_message_value_to_item' ||
