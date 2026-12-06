@@ -59,6 +59,22 @@ class BeginnerTemplatesCheck
         }
         finally { UnityEditor.EditorUtility.SaveFilePanelResult = null; }
         Console.WriteLine("draft save: original source path is rejected");
+        var draftPath = Path.GetFullPath(Path.Combine(args[0], "separate-draft.json")).Replace('\\', '/');
+        UnityEngine.Application.dataPath = Path.Combine(args[0], "Assets");
+        var saveDraft = type.GetMethod("Save", flags);
+        detachedState.Json = "{}";
+        UnityEditor.EditorUtility.SaveFilePanelResult = draftPath;
+        try
+        {
+            if (!(bool)saveDraft.Invoke(detached, new object[] { false }) || !File.Exists(draftPath))
+                throw new Exception("draft save must create a separate copy");
+        }
+        finally { UnityEditor.EditorUtility.SaveFilePanelResult = null; }
+        File.WriteAllText(draftPath, "before resaving");
+        if (!(bool)saveDraft.Invoke(detached, new object[] { false }) ||
+            File.ReadAllText(draftPath) == "before resaving" || File.ReadAllText(sourcePath) != "original source")
+            throw new Exception("resaving a draft must reuse its destination and preserve the original source");
+        Console.WriteLine("draft save: separate copy can be saved again without a dialog");
         foreach (var name in new[] { "Interact", "Toggle", "Sequence", "Conditional", "Cooldown", "Send", "Receive" })
         {
             var window = new BlockEditorWindow();

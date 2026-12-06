@@ -39,6 +39,7 @@ namespace Jcreatepp.Editor.Blocks
         [SerializeField] BlockEditorState state;
         /// <summary>"Assets/....json" where the blocks are saved; "" before the first save. Not undone with the blocks.</summary>
         [SerializeField] string assetPath = "";
+        [SerializeField] string draftSavePath = "";
         /// <summary>The blocks as they are in that file (state.Json's form), to tell unsaved changes even after Undo.</summary>
         [SerializeField] string savedJson = "";
         /// <summary>.js files this window wrote and the text written (same order); overwritten again without asking only while the file still has that text.</summary>
@@ -460,6 +461,7 @@ namespace Jcreatepp.Editor.Blocks
             Undo.ClearUndo(state);
             state.Json = json;
             assetPath = path;
+            draftSavePath = "";
             savedJson = saved;
             wsJson = null;
             ws = null;
@@ -560,7 +562,8 @@ namespace Jcreatepp.Editor.Blocks
         bool Save(bool choosePlace)
         {
             var path = assetPath;
-            var usingOtherSource = editingTarget != null && NeedsTargetCopy(editingTarget);
+            var usingOtherSource = editingTarget != null && NeedsTargetCopy(editingTarget) &&
+                !string.Equals(path, draftSavePath, StringComparison.OrdinalIgnoreCase);
             if (choosePlace || path == "" || usingOtherSource)
             {
                 if (!AssetDatabase.IsValidFolder(SaveFolder)) AssetDatabase.CreateFolder("Assets", Path.GetFileName(SaveFolder));
@@ -591,6 +594,7 @@ namespace Jcreatepp.Editor.Blocks
             }
             AssetDatabase.ImportAsset(path);
             assetPath = path;
+            draftSavePath = path;
             savedJson = w.Tops.Count == 0 ? "" : w.ToJson(false);
             RefreshUnsaved();
             notice = "保存しました: " + path;
