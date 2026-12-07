@@ -8,6 +8,20 @@ namespace Jcreatepp.Editor.Blocks
     /// File.Replace keeps existing Unity .meta files and provides an on-disk rollback copy.</summary>
     public static class MotionFilePair
     {
+        /// <summary>Publishes a draft only after writing its complete contents; keeps Unity's .meta.</summary>
+        public static void SaveJson(string path, string json)
+        {
+            var suffix = ".jcreatepp-" + Guid.NewGuid().ToString("N");
+            var staged = path + suffix + ".tmp";
+            var backup = path + suffix + ".bak";
+            try
+            {
+                File.WriteAllText(staged, json, new UTF8Encoding(false));
+                Publish(staged, path, backup);
+            }
+            finally { Cleanup(staged); Cleanup(backup); }
+        }
+
         public static void Save(string jsPath, string code, string json)
         {
             if (!string.Equals(Path.GetExtension(jsPath), ".js", StringComparison.OrdinalIgnoreCase))

@@ -114,7 +114,8 @@ namespace UnityEditor
     public static partial class EditorStyles { public static GUIStyle helpBox, textField, textArea, popup, centeredGreyMiniLabel, whiteBoldLabel; }
     public static partial class EditorUtility
     {
-        public static int DisplayDialogComplex(string title, string message, string ok, string cancel, string alt) { return 0; }
+        public static int DialogChoice;
+        public static int DisplayDialogComplex(string title, string message, string ok, string cancel, string alt) { return DialogChoice; }
         public static Object InstanceIDToObject(int instanceID) { return null; }
         public static string SaveFilePanelResult;
         public static string SaveFilePanelInProject(string title, string defaultName, string extension, string message, string path) { return SaveFilePanelResult; }

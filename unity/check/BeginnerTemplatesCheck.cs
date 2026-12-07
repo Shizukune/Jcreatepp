@@ -61,7 +61,7 @@ class BeginnerTemplatesCheck
         Console.WriteLine("draft save: original source path is rejected");
         Application.dataPath = Path.GetFullPath(Path.Combine(args[0], "Assets"));
         Directory.CreateDirectory(Application.dataPath);
-        var draftPath = Path.GetFullPath(Path.Combine(args[0], "B-motion.json")).Replace('\\', '/');
+        var draftPath = Path.GetFullPath(Path.Combine(args[0], "B-motion-" + Guid.NewGuid().ToString("N") + ".json")).Replace('\\', '/');
         detachedState.Json = "";
         UnityEditor.EditorUtility.SaveFilePanelResult = draftPath;
         try
@@ -81,6 +81,66 @@ class BeginnerTemplatesCheck
         }
         finally { UnityEditor.EditorUtility.SaveFilePanelResult = null; }
         Console.WriteLine("draft save: repeat save succeeds, original remains protected, target ownership checked");
+        var draftText = File.ReadAllText(draftPath);
+        type.GetMethod("Replace", flags).Invoke(detached, new object[] { draftText, draftPath, draftText });
+        type.GetField("editingTarget", flags).SetValue(detached, null);
+        UnityEditor.EditorUtility.DialogChoice = 1;
+        type.GetMethod("SelectEditingTarget", flags).Invoke(detached, new object[] { newTarget });
+        if (type.GetField("editingTarget", flags).GetValue(detached) != null)
+            throw new Exception("cancelled file-use choice changed the target");
+        UnityEditor.EditorUtility.DialogChoice = 2;
+        type.GetMethod("SelectEditingTarget", flags).Invoke(detached, new object[] { newTarget });
+        if ((bool)needsTargetCopy.Invoke(detached, new object[] { newTarget }) ||
+            !(bool)type.GetMethod("Save", flags).Invoke(detached, new object[] { false }))
+            throw new Exception("explicit edit must allow a reopened draft to save in place");
+        var baseline = File.ReadAllText(draftPath);
+        const string externalText = "{\"external\":\"keep\"}";
+        File.WriteAllText(draftPath, externalText);
+        UnityEditor.EditorUtility.DialogChoice = 1;
+        if ((bool)type.GetMethod("Save", flags).Invoke(detached, new object[] { false }) ||
+            File.ReadAllText(draftPath) != externalText ||
+            (string)type.GetField("savedFileText", flags).GetValue(detached) != baseline)
+            throw new Exception("cancelled external-change conflict must preserve file and baseline");
+        var anotherPath = Path.GetFullPath(Path.Combine(args[0], "conflict-" + Guid.NewGuid().ToString("N") + ".json")).Replace('\\', '/');
+        UnityEditor.EditorUtility.DialogChoice = 0;
+        UnityEditor.EditorUtility.SaveFilePanelResult = draftPath;
+        if ((bool)type.GetMethod("Save", flags).Invoke(detached, new object[] { false }) || File.ReadAllText(draftPath) != externalText)
+            throw new Exception("save-as must reject choosing the conflicted source again");
+        UnityEditor.EditorUtility.SaveFilePanelResult = anotherPath;
+        if (!(bool)type.GetMethod("Save", flags).Invoke(detached, new object[] { false }) ||
+            File.ReadAllText(draftPath) != externalText || !File.Exists(anotherPath))
+            throw new Exception("save-as must preserve the externally edited file");
+        UnityEditor.EditorUtility.SaveFilePanelResult = null;
+        File.WriteAllText(anotherPath, externalText);
+        UnityEditor.EditorUtility.DialogChoice = 2;
+        if (!(bool)type.GetMethod("Save", flags).Invoke(detached, new object[] { false }) ||
+            File.ReadAllText(anotherPath) == externalText)
+            throw new Exception("explicit overwrite must save the current workspace");
+        UnityEditor.EditorUtility.DialogChoice = 1;
+        if (!(bool)type.GetMethod("Save", flags).Invoke(detached, new object[] { false }))
+            throw new Exception("successful overwrite must refresh the external-change baseline");
+        UnityEditor.EditorUtility.DialogChoice = 0;
+        Console.WriteLine("file-use and conflicts: reopen/edit, cancel, save-as, overwrite and baseline refresh checked");
+        const string code = "$.onStart(() => {});";
+        type.GetField("result", flags).SetValue(detached, new Jcreatepp.Editor.Core.CoreHost.ConvertResult { Ok = true, Code = code });
+        type.GetField("resultJson", flags).SetValue(detached, detachedState.Json == "" ? "{}" : detachedState.Json);
+        type.GetField("convertPending", flags).SetValue(detached, false);
+        var pairedJs = Path.ChangeExtension(anotherPath, ".js");
+        File.WriteAllText(pairedJs, code);
+        File.WriteAllText(anotherPath, externalText);
+        UnityEditor.EditorUtility.DialogChoice = 1;
+        type.GetMethod("WriteScript", flags).Invoke(detached, new object[] { false });
+        if (File.ReadAllText(pairedJs) != code || File.ReadAllText(anotherPath) != externalText)
+            throw new Exception("cancelled paired save modified JS or externally edited JSON");
+        var copyJs = Path.GetFullPath(Path.Combine(args[0], "pair-conflict-" + Guid.NewGuid().ToString("N") + ".js")).Replace('\\', '/');
+        UnityEditor.EditorUtility.DialogChoice = 0;
+        UnityEditor.EditorUtility.SaveFilePanelResult = copyJs;
+        type.GetMethod("WriteScript", flags).Invoke(detached, new object[] { false });
+        if (!File.Exists(copyJs) || !File.Exists(Path.ChangeExtension(copyJs, ".json")) ||
+            File.ReadAllText(anotherPath) != externalText)
+            throw new Exception("paired save-as must write both files and preserve external JSON");
+        UnityEditor.EditorUtility.SaveFilePanelResult = null;
+        Console.WriteLine("paired conflicts: cancellation preserves both files; save-as writes a separate pair");
         foreach (var name in new[] { "Interact", "Toggle", "Sequence", "Conditional", "Cooldown", "Send", "Receive" })
         {
             var window = new BlockEditorWindow();

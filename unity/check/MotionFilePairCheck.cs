@@ -37,6 +37,20 @@ class MotionFilePairCheck
         Check(Directory.GetFiles(dir, "*.tmp").Length == 0 && Directory.GetFiles(dir, "*.bak").Length == 0, "staging files cleaned");
         try { MotionFilePair.Save(Path.Combine(dir, "invalid.json"), "JS", "JSON"); throw new Exception("extension accepted"); }
         catch (ArgumentException) { }
+        var draft = Path.Combine(dir, "draft.json");
+        MotionFilePair.SaveJson(draft, "draft 1");
+        Check(File.ReadAllText(draft) == "draft 1", "new draft");
+        File.WriteAllText(draft + ".meta", "draft GUID");
+        MotionFilePair.SaveJson(draft, "draft 2");
+        Check(File.ReadAllText(draft) == "draft 2" && File.ReadAllText(draft + ".meta") == "draft GUID", "draft replace and meta");
+        using (var locked = new FileStream(draft, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            try { MotionFilePair.SaveJson(draft, "must not publish"); throw new Exception("locked draft accepted"); }
+            catch (IOException) { }
+        }
+        Check(File.ReadAllText(draft) == "draft 2", "failed draft publish preserves old content");
+        Check(Directory.GetFiles(dir, "*.tmp").Length == 0 && Directory.GetFiles(dir, "*.bak").Length == 0, "draft staging cleaned");
+        Console.WriteLine("draft save: new, replace, meta, failure preservation and cleanup passed");
         Console.WriteLine("paired save: 8 checks passed (including late failure and rollback)");
     }
 }

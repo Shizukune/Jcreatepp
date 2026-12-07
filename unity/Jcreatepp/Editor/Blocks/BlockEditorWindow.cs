@@ -42,6 +42,9 @@ namespace Jcreatepp.Editor.Blocks
         [SerializeField] GameObject draftTarget;
         [SerializeField] string draftPath = "";
         [SerializeField] string protectedSourcePath = "";
+        [SerializeField] string savedFileText = "";
+        [SerializeField] bool savedFileKnown;
+        string conflictSourcePath = "";
         /// <summary>The blocks as they are in that file (state.Json's form), to tell unsaved changes even after Undo.</summary>
         [SerializeField] string savedJson = "";
         /// <summary>.js files this window wrote and the text written (same order); overwritten again without asking only while the file still has that text.</summary>
@@ -150,7 +153,7 @@ namespace Jcreatepp.Editor.Blocks
             // Load validates first, so a corrupt file cannot clear the previous editor or change its target.
             if (!string.IsNullOrEmpty(path) && File.Exists(path))
             {
-                if (!Load(path)) return false;
+                if (!Load(path, false)) return false;
             }
             else Replace("", "", "");
             if (preview != null) { preview.Disable(); preview = null; }
@@ -175,7 +178,10 @@ namespace Jcreatepp.Editor.Blocks
         {
             if (editingTarget == null && target != null && !EditorUtility.IsPersistent(target) && state.Json != "")
             {
+                var use = ChooseFileUse(assetPath, target);
+                if (use < 0) return;
                 editingTarget = target;
+                if (use == 1) { draftTarget = target; draftPath = assetPath; }
                 return;
             }
             SwitchTarget(target);
@@ -193,12 +199,53 @@ namespace Jcreatepp.Editor.Blocks
                 (protectedSourcePath != "" && string.Equals(path, protectedSourcePath, StringComparison.OrdinalIgnoreCase));
         }
 
-        void RememberSavedPath(string path, bool copying)
+        // 0 = copy, 1 = edit the chosen file, -1 = cancel. Never guess ownership from a filename.
+        int ChooseFileUse(string path, GameObject target)
+        {
+            if (path == "" || target == null || string.Equals(path, TargetSourceJson(target), StringComparison.OrdinalIgnoreCase)) return 1;
+            var choice = EditorUtility.DisplayDialogComplex("開いたブロックの使い方",
+                "「" + Path.GetFileName(path) + "」をどう使いますか？\n元の作品を残すならコピー、自分の途中保存を続けるなら直接編集を選びます。直接編集すると、このファイルを使う他のアイテムにも変更が反映されます。",
+                "コピーして使う", "やめる", "このファイルを編集");
+            return choice == 1 ? -1 : choice == 2 ? 1 : 0;
+        }
+
+        void RememberSavedPath(string path, bool copying, string text)
         {
             if (copying && protectedSourcePath == "") protectedSourcePath = assetPath;
             assetPath = path;
             draftPath = path;
             draftTarget = editingTarget;
+            savedFileText = text;
+            savedFileKnown = true;
+        }
+
+        // 0 = write, 1 = choose a new destination, -1 = cancel. Shared by draft and JS+JSON saves.
+        int CheckJsonWrite(string path, string text)
+        {
+            if (string.Equals(path, conflictSourcePath, StringComparison.OrdinalIgnoreCase))
+            {
+                EditorUtility.DisplayDialog("別の名前で保存してください", "変更された元のファイルを残すため、別の保存先を選んでください。", "OK");
+                return -1;
+            }
+            try
+            {
+                var full = Path.Combine(Path.GetDirectoryName(Application.dataPath), path);
+                if (!File.Exists(full)) return 0;
+                var current = File.ReadAllText(full, Encoding.UTF8);
+                if (current == text) return 0;
+                var sameFile = string.Equals(path, assetPath, StringComparison.OrdinalIgnoreCase);
+                if (sameFile && savedFileKnown && current == savedFileText) return 0;
+                var choice = EditorUtility.DisplayDialogComplex("編集用JSONの上書きを確認",
+                    "「" + path + "」は" + (sameFile ? "開いた後に外部で変更されたか、読み込み時の内容を確認できません。" : "既に存在します。") +
+                    "\n上書きすると、そのファイルにある編集内容は失われます。別名で保存すると両方を残せます。",
+                    "別名で保存", "やめる", "上書きする");
+                return choice == 0 ? 1 : choice == 2 ? 0 : -1;
+            }
+            catch (Exception e)
+            {
+                EditorUtility.DisplayDialog("保存先を確認できません", e.Message, "OK");
+                return -1;
+            }
         }
 
         /// <summary>Opens a saved workspace (.json) in the editor.</summary>
@@ -481,6 +528,8 @@ namespace Jcreatepp.Editor.Blocks
             draftTarget = null;
             draftPath = "";
             protectedSourcePath = "";
+            savedFileKnown = false;
+            savedFileText = "";
             savedJson = saved;
             wsJson = null;
             ws = null;
@@ -532,7 +581,7 @@ namespace Jcreatepp.Editor.Blocks
             Load(path);
         }
 
-        bool Load(string path)
+        bool Load(string path, bool chooseUse = true)
         {
             if (!EnsureCore())
             {
@@ -569,8 +618,13 @@ namespace Jcreatepp.Editor.Blocks
             }
             var json = loaded.Tops.Count == 0 ? "" : loaded.ToJson(false);
             var inProject = ToAssetPath(path);
+            var use = chooseUse ? ChooseFileUse(inProject ?? "", editingTarget) : 0;
+            if (use < 0) return false;
             // A file outside the project is not where the blocks are saved, so they count as unsaved.
             Replace(json, inProject ?? "", inProject != null ? json : "");
+            savedFileKnown = inProject != null;
+            savedFileText = text;
+            if (use == 1 && editingTarget != null) { draftTarget = editingTarget; draftPath = assetPath; }
             notice = inProject == null ? "プロジェクトの外のファイルを開きました。保存するときはプロジェクトの中に保存します。" : "";
             FitView();
             Repaint();
@@ -601,9 +655,18 @@ namespace Jcreatepp.Editor.Blocks
                 return false;
             }
             var w = Workspace();
+            var text = w.ToJson(true) + "\n";
+            var decision = CheckJsonWrite(path, text);
+            if (decision < 0) return false;
+            if (decision > 0)
+            {
+                conflictSourcePath = path;
+                try { return Save(true); }
+                finally { conflictSourcePath = ""; }
+            }
             try
             {
-                WriteText(path, w.ToJson(true) + "\n");
+                WriteText(path, text);
             }
             catch (Exception e)
             {
@@ -611,7 +674,7 @@ namespace Jcreatepp.Editor.Blocks
                 return false;
             }
             AssetDatabase.ImportAsset(path);
-            RememberSavedPath(path, usingOtherSource);
+            RememberSavedPath(path, usingOtherSource, text);
             savedJson = w.Tops.Count == 0 ? "" : w.ToJson(false);
             RefreshUnsaved();
             notice = "保存しました: " + path;
@@ -622,7 +685,7 @@ namespace Jcreatepp.Editor.Blocks
         static void WriteText(string assetPath, string text)
         {
             var full = Path.Combine(Path.GetDirectoryName(Application.dataPath), assetPath);
-            File.WriteAllText(full, text, new UTF8Encoding(false));
+            MotionFilePair.SaveJson(full, text);
         }
 
         /// <summary>Saves the executable JS and editable JSON together; exportOnly chooses a new destination.</summary>
@@ -636,7 +699,7 @@ namespace Jcreatepp.Editor.Blocks
                 return null;
             }
             string jsPath;
-            var usingOtherSource = !exportOnly && NeedsTargetCopy(editingTarget);
+            var usingOtherSource = editingTarget != null && NeedsTargetCopy(editingTarget);
             if (assetPath == "" || exportOnly || usingOtherSource)
             {
                 if (!AssetDatabase.IsValidFolder(SaveFolder)) AssetDatabase.CreateFolder("Assets", Path.GetFileName(SaveFolder));
@@ -679,8 +742,14 @@ namespace Jcreatepp.Editor.Blocks
             }
             var jsonPath = Path.ChangeExtension(jsPath, ".json");
             var jsonText = Workspace().ToJson(true) + "\n";
-            if (jsonPath != assetPath && File.Exists(jsonPath) && File.ReadAllText(jsonPath, Encoding.UTF8) != jsonText &&
-                !EditorUtility.DisplayDialog("Jcreate++", "「" + jsonPath + "」も、今のブロックで上書きしますか？", "上書きする", "やめる")) return null;
+            var decision = CheckJsonWrite(jsonPath, jsonText);
+            if (decision < 0) return null;
+            if (decision > 0)
+            {
+                conflictSourcePath = jsonPath;
+                try { return WriteScript(true); }
+                finally { conflictSourcePath = ""; }
+            }
             try
             {
                 var project = Path.GetDirectoryName(Application.dataPath);
@@ -692,7 +761,7 @@ namespace Jcreatepp.Editor.Blocks
                 return null;
             }
             AssetDatabase.ImportAsset(jsonPath);
-            RememberSavedPath(jsonPath, usingOtherSource);
+            RememberSavedPath(jsonPath, usingOtherSource, jsonText);
             savedJson = Workspace().ToJson(false);
             RefreshUnsaved();
             if (wroteAt >= 0)
