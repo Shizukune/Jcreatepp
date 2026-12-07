@@ -59,6 +59,28 @@ class BeginnerTemplatesCheck
         }
         finally { UnityEditor.EditorUtility.SaveFilePanelResult = null; }
         Console.WriteLine("draft save: original source path is rejected");
+        Application.dataPath = Path.GetFullPath(Path.Combine(args[0], "Assets"));
+        Directory.CreateDirectory(Application.dataPath);
+        var draftPath = Path.GetFullPath(Path.Combine(args[0], "B-motion.json")).Replace('\\', '/');
+        detachedState.Json = "";
+        UnityEditor.EditorUtility.SaveFilePanelResult = draftPath;
+        try
+        {
+            if (!(bool)type.GetMethod("Save", flags).Invoke(detached, new object[] { false }))
+                throw new Exception("first draft save failed");
+            UnityEditor.EditorUtility.SaveFilePanelResult = null;
+            if ((bool)needsTargetCopy.Invoke(detached, new object[] { newTarget }) ||
+                !(bool)type.GetMethod("Save", flags).Invoke(detached, new object[] { false }))
+                throw new Exception("a saved draft must be writable again without a new destination");
+            UnityEditor.EditorUtility.SaveFilePanelResult = sourcePath;
+            if ((bool)type.GetMethod("Save", flags).Invoke(detached, new object[] { true }) ||
+                File.ReadAllText(sourcePath) != "original source")
+                throw new Exception("save-as must still protect the original after a draft save");
+            if (!(bool)needsTargetCopy.Invoke(detached, new object[] { oldTarget }))
+                throw new Exception("draft ownership must not carry to a different target");
+        }
+        finally { UnityEditor.EditorUtility.SaveFilePanelResult = null; }
+        Console.WriteLine("draft save: repeat save succeeds, original remains protected, target ownership checked");
         foreach (var name in new[] { "Interact", "Toggle", "Sequence", "Conditional", "Cooldown", "Send", "Receive" })
         {
             var window = new BlockEditorWindow();

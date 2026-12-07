@@ -39,6 +39,9 @@ namespace Jcreatepp.Editor.Blocks
         [SerializeField] BlockEditorState state;
         /// <summary>"Assets/....json" where the blocks are saved; "" before the first save. Not undone with the blocks.</summary>
         [SerializeField] string assetPath = "";
+        [SerializeField] GameObject draftTarget;
+        [SerializeField] string draftPath = "";
+        [SerializeField] string protectedSourcePath = "";
         /// <summary>The blocks as they are in that file (state.Json's form), to tell unsaved changes even after Undo.</summary>
         [SerializeField] string savedJson = "";
         /// <summary>.js files this window wrote and the text written (same order); overwritten again without asking only while the file still has that text.</summary>
@@ -180,7 +183,22 @@ namespace Jcreatepp.Editor.Blocks
 
         bool NeedsTargetCopy(GameObject target)
         {
+            if (target != null && draftTarget == target && string.Equals(assetPath, draftPath, StringComparison.OrdinalIgnoreCase)) return false;
             return assetPath != "" && !string.Equals(assetPath, TargetSourceJson(target), StringComparison.OrdinalIgnoreCase);
+        }
+
+        bool IsProtectedSource(string path, bool copying)
+        {
+            return (copying && string.Equals(path, assetPath, StringComparison.OrdinalIgnoreCase)) ||
+                (protectedSourcePath != "" && string.Equals(path, protectedSourcePath, StringComparison.OrdinalIgnoreCase));
+        }
+
+        void RememberSavedPath(string path, bool copying)
+        {
+            if (copying && protectedSourcePath == "") protectedSourcePath = assetPath;
+            assetPath = path;
+            draftPath = path;
+            draftTarget = editingTarget;
         }
 
         /// <summary>Opens a saved workspace (.json) in the editor.</summary>
@@ -460,6 +478,9 @@ namespace Jcreatepp.Editor.Blocks
             Undo.ClearUndo(state);
             state.Json = json;
             assetPath = path;
+            draftTarget = null;
+            draftPath = "";
+            protectedSourcePath = "";
             savedJson = saved;
             wsJson = null;
             ws = null;
@@ -573,7 +594,7 @@ namespace Jcreatepp.Editor.Blocks
                 if (string.IsNullOrEmpty(path)) return false;
             }
             path = path.Replace('\\', '/');
-            if (usingOtherSource && string.Equals(path, assetPath, StringComparison.OrdinalIgnoreCase))
+            if (IsProtectedSource(path, usingOtherSource))
             {
                 EditorUtility.DisplayDialog("別の名前で保存してください",
                     "開いた元のファイルを残すため、別の保存先を選んでください。", "OK");
@@ -590,7 +611,7 @@ namespace Jcreatepp.Editor.Blocks
                 return false;
             }
             AssetDatabase.ImportAsset(path);
-            assetPath = path;
+            RememberSavedPath(path, usingOtherSource);
             savedJson = w.Tops.Count == 0 ? "" : w.ToJson(false);
             RefreshUnsaved();
             notice = "保存しました: " + path;
@@ -635,10 +656,10 @@ namespace Jcreatepp.Editor.Blocks
                 jsPath = Path.ChangeExtension(assetPath, ".js");
             }
             jsPath = jsPath.Replace('\\', '/');
-            if (usingOtherSource && string.Equals(Path.ChangeExtension(jsPath, ".json"), assetPath, StringComparison.OrdinalIgnoreCase))
+            if (IsProtectedSource(Path.ChangeExtension(jsPath, ".json"), usingOtherSource))
             {
                 EditorUtility.DisplayDialog("別の名前で保存してください",
-                    "開いた元のファイルを残すため、「" + editingTarget.name + "」用に別の保存先を選んでください。", "OK");
+                    "開いた元のファイルを残すため、別の保存先を選んでください。", "OK");
                 return null;
             }
             var full = Path.Combine(Path.GetDirectoryName(Application.dataPath), jsPath);
@@ -671,7 +692,7 @@ namespace Jcreatepp.Editor.Blocks
                 return null;
             }
             AssetDatabase.ImportAsset(jsonPath);
-            assetPath = jsonPath;
+            RememberSavedPath(jsonPath, usingOtherSource);
             savedJson = Workspace().ToJson(false);
             RefreshUnsaved();
             if (wroteAt >= 0)

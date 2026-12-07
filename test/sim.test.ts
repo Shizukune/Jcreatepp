@@ -31,12 +31,13 @@ test('repeated sends warn without blocking code generation; edge guards and sing
     ['jcreatepp_on_interact', [plainSend()], false],
     ['jcreatepp_on_interact', [wrap('jcreatepp_sequence', wrap('jcreatepp_run_for_seconds', plainSend()))], true],
     ['jcreatepp_on_interact', [wrap('jcreatepp_sequence', plainSend())], false],
-    ['jcreatepp_on_interact', [wrap('jcreatepp_sequence', wrap('jcreatepp_if_edge', wrap('jcreatepp_run_for_seconds', plainSend())))], true],
+    ['jcreatepp_on_interact', [wrap('jcreatepp_if_edge', wrap('jcreatepp_sequence', wrap('jcreatepp_run_for_seconds', plainSend())))], true],
     ['jcreatepp_on_interact', [wrap('jcreatepp_sequence', wrap('jcreatepp_run_for_seconds', wrap('jcreatepp_if_edge', plainSend())))], false],
     ['jcreatepp_on_update', [b('jcreatepp_send_message_to_item_once', { fields: { ITEM_NAME: 'door', MESSAGE: 'open' }, inputs: { CONDITION: bool(true) } })], false],
   ];
   for (const [event, body, expected] of cases) {
     const state = workspace(onEvent(event, body));
+    assert.deepEqual(conversionErrors(state), [], 'warning tests must use executable placements');
     const ws = loadWorkspace(state);
     const warnings = [...collectWarnings(ws).values()];
     assert.equal(warnings.some(text => text?.includes('この送信は毎フレーム')), expected, JSON.stringify(state));
