@@ -52,7 +52,7 @@ namespace Jcreatepp.Editor.Preview
 
         static readonly Dictionary<string, string> EventLabels = new Dictionary<string, string>
         {
-            { "interact", "インタラクト時" },
+            { "interact", "クリックを試す" },
             { "grab", "持ったとき" },
             { "release", "離したとき" },
             { "collide", "衝突したとき" },
@@ -453,7 +453,8 @@ namespace Jcreatepp.Editor.Preview
                 EditorGUILayout.LabelField("メッセージを受け取ったとき", EditorStyles.miniBoldLabel);
                 receiveName = EditorGUILayout.TextField(new GUIContent("メッセージ名", "送られてくるメッセージの名前（例: open）"), receiveName);
                 receiveValue = EditorGUILayout.TextField(new GUIContent("値", "空 = 値なし／true・false = 真偽値／数字 = 数値／それ以外 = 文字"), receiveValue);
-                if (GUILayout.Button(new GUIContent("受信する", "このメッセージを受け取ったことにします（$.onReceive）"))) Fire("receive", receiveName, receiveValue);
+                var receiveLabel = receiveName == "open" ? "open の受信を試す" : "入力したメッセージの受信を試す";
+                if (GUILayout.Button(new GUIContent(receiveLabel, "このメッセージを受け取ったことにします（$.onReceive）"))) Fire("receive", receiveName, receiveValue);
             }
         }
 

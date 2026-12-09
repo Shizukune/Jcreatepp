@@ -27,6 +27,7 @@ namespace Jcreatepp.Editor.Blocks
         const float DragThreshold = 4;
         const double ConvertDelay = 0.3;
         const string SaveFolder = "Assets/Jcreatepp Scripts";
+        bool quickStart;
         const string PartsCallback = "jppOpenParts";
 
         static readonly Color CanvasColour = new Color(0.17f, 0.17f, 0.18f);
@@ -522,6 +523,7 @@ namespace Jcreatepp.Editor.Blocks
         /// </summary>
         void Replace(string json, string path, string saved)
         {
+            quickStart = false;
             Undo.ClearUndo(state);
             state.Json = json;
             assetPath = path;
@@ -689,7 +691,31 @@ namespace Jcreatepp.Editor.Blocks
         }
 
         /// <summary>Saves the executable JS and editable JSON together; exportOnly chooses a new destination.</summary>
+        string QuickStartDestination()
+        {
+            if (!quickStart || assetPath != "" || editingTarget == null || TargetSourceJson(editingTarget) != "") return "";
+            var name = editingTarget.name;
+            foreach (var invalid in Path.GetInvalidFileNameChars()) name = name.Replace(invalid, '_');
+            name = name.Trim().TrimEnd('.');
+            if (name == "") name = "新しい動き";
+            var project = Path.GetDirectoryName(Application.dataPath);
+            for (var index = 1; ; index++)
+            {
+                var stem = SaveFolder + "/" + name + "_motion" + (index == 1 ? "" : "_" + index);
+                var full = Path.Combine(project, stem);
+                if (!File.Exists(full + ".js") && !File.Exists(full + ".json") &&
+                    !File.Exists(full + ".js.meta") && !File.Exists(full + ".json.meta") &&
+                    !Directory.Exists(full + ".js") && !Directory.Exists(full + ".json"))
+                    return stem + ".js";
+            }
+        }
+
         JavaScriptAsset WriteScript(bool exportOnly)
+        {
+            return WriteScriptWithDestination(exportOnly, false);
+        }
+
+        JavaScriptAsset WriteScriptWithDestination(bool exportOnly, bool chooseDestination)
         {
             if (!ConvertedNow() || !result.Ok || result.Code == "")
             {
@@ -700,7 +726,13 @@ namespace Jcreatepp.Editor.Blocks
             }
             string jsPath;
             var usingOtherSource = editingTarget != null && NeedsTargetCopy(editingTarget);
-            if (assetPath == "" || exportOnly || usingOtherSource)
+            var quickPath = !exportOnly && !chooseDestination ? QuickStartDestination() : "";
+            if (quickPath != "")
+            {
+                if (!AssetDatabase.IsValidFolder(SaveFolder)) AssetDatabase.CreateFolder("Assets", Path.GetFileName(SaveFolder));
+                jsPath = quickPath;
+            }
+            else if (assetPath == "" || exportOnly || usingOtherSource || chooseDestination)
             {
                 if (!AssetDatabase.IsValidFolder(SaveFolder)) AssetDatabase.CreateFolder("Assets", Path.GetFileName(SaveFolder));
                 var folder = assetPath != "" ? Path.GetDirectoryName(assetPath) : SaveFolder;
@@ -787,7 +819,7 @@ namespace Jcreatepp.Editor.Blocks
             return asset;
         }
 
-        void ApplyToSelection()
+        void ApplyToSelection(bool chooseDestination = false)
         {
             var go = editingTarget;
             if (go == null || EditorUtility.IsPersistent(go))
@@ -805,7 +837,7 @@ namespace Jcreatepp.Editor.Blocks
                         string.Join("\n", missing.ToArray()) + "\n\n設定が揃っていない送信先にはメッセージが届きません。",
                         "先に保存して設定", "戻る")) return;
             }
-            var asset = WriteScript(false);
+            var asset = WriteScriptWithDestination(false, chooseDestination);
             if (asset == null) return;
             applyResult = ItemSetup.Apply(go, asset);
             applyTarget = go;
@@ -1572,8 +1604,8 @@ namespace Jcreatepp.Editor.Blocks
             DrawReadyCard("押すと回転、もう一度で停止", "インタラクト時で開始・停止、毎フレームで回転します。", TemplateKind.Toggle);
             DrawReadyCard("上がってから元に戻る", "1秒かけて上がり、終わってから1秒かけて下がります。", TemplateKind.Sequence);
             DrawReadyCard("3秒待たないと押せないボタン", "クリックで1m上がり、次に押せるまで3秒待ちます。", TemplateKind.Cooldown);
-            DrawReadyCard("押したら合図を送る", "押すと指定した相手にメッセージを送ります。", TemplateKind.Send);
-            DrawReadyCard("合図を受けたら上に動く", "メッセージを受けると1m上がります。送る側と合図の名前を合わせます。", TemplateKind.Receive);
+            DrawReadyCard("押したら合図を送る", "押すと指定した相手に " + DefaultTemplateMessage + " を送ります。", TemplateKind.Send);
+            DrawReadyCard("合図を受けたら上に動く", DefaultTemplateMessage + " を受けると1m上がります。送る側とメッセージ名を合わせます。", TemplateKind.Receive);
             GUILayout.Space(8);
             showPatterns = EditorGUILayout.Foldout(showPatterns, "自分で組むためのひな形", true);
             if (showPatterns)
@@ -1640,6 +1672,7 @@ namespace Jcreatepp.Editor.Blocks
         }
 
         enum TemplateKind { Interact, Toggle, Sequence, Conditional, Cooldown, Send, Receive }
+        const string DefaultTemplateMessage = "open";
 
         static bool IsTemplate(string data)
         {
@@ -1654,7 +1687,7 @@ namespace Jcreatepp.Editor.Blocks
             GUILayout.Label(description, smallWrap);
             EnsureExample("empty:" + kind, kind, false);
             if (DrawExample("empty:" + kind)) QueueExample("empty:" + kind, () => ShowTemplatePreview(title, kind, "empty:" + kind));
-            if (GUILayout.Button("動きを見る ▶"))
+            if (GUILayout.Button("見本を再生 ▶"))
             {
                 ShowTemplatePreview(title, kind, "empty:" + kind, true);
                 GUIUtility.ExitGUI();
@@ -1715,7 +1748,7 @@ namespace Jcreatepp.Editor.Blocks
             BlockNode target;
             if (kind == TemplateKind.Receive)
             {
-                target = TemplateEvent("jcreatepp_on_receive", UnusedTemplateName("MESSAGE", "合図"));
+                target = TemplateEvent("jcreatepp_on_receive", UnusedTemplateName("MESSAGE", DefaultTemplateMessage));
             }
             else
             {
@@ -1723,7 +1756,7 @@ namespace Jcreatepp.Editor.Blocks
                 if (kind == TemplateKind.Send)
                 {
                     target = TemplateBlock("jcreatepp_send_message_to_item", "ITEM_NAME", "receiver");
-                    target.Fields["MESSAGE"] = "合図";
+                    target.Fields["MESSAGE"] = DefaultTemplateMessage;
                     AppendTemplateAction(interact, target);
                 }
                 else if (kind == TemplateKind.Toggle)
@@ -1882,12 +1915,13 @@ namespace Jcreatepp.Editor.Blocks
             var key = "ready:" + kind;
             EnsureExample(key, kind, true);
             if (DrawExample(key)) QueueExample(key, () => ShowTemplatePreview(title, kind, key));
-            if (GUILayout.Button("動きを見る ▶"))
+            if (GUILayout.Button("見本を再生 ▶"))
             {
                 ShowTemplatePreview(title, kind, key, true);
                 GUIUtility.ExitGUI();
             }
-            var add = GUILayout.Button("この動きを追加");
+            var startQuickly = kind == TemplateKind.Interact && ws.Tops.Count == 0;
+            var add = GUILayout.Button(startQuickly ? "この動きを使う" : "この動きを追加");
             EditorGUILayout.EndVertical();
             if (!add) return;
             var target = AddTemplate(kind, false);
@@ -1895,6 +1929,13 @@ namespace Jcreatepp.Editor.Blocks
             canvasLayout = layout.Layout(ws.Tops);
             Reveal(target.Id);
             Commit("テンプレート「" + title + "」を追加");
+            if (startQuickly && ConvertedNow() && result.Ok && result.Code != "")
+            {
+                quickStart = true;
+                CloseExamplePreview();
+                OpenEditingPreview();
+                notice = "右の「クリックを試す」を押すと箱が上がります。動きを確認したら、オブジェクトに設定できます。";
+            }
             if (kind == TemplateKind.Send)
                 notice = "「指定アイテム」には、送信側の World Item Reference List に登録した相手の参照名を入れてください。受信側でも同じメッセージ名を使います。";
             else if (kind == TemplateKind.Receive)
@@ -1978,11 +2019,11 @@ namespace Jcreatepp.Editor.Blocks
                 kind == TemplateKind.Toggle ? "クリックを2回再現し、回転の開始と停止を見せます。" :
                 kind == TemplateKind.Cooldown ? "連打しても動かず、3秒後のクリックでまた動きます。" :
                 kind == TemplateKind.Send ? "送信は「位置・変数・ログ」のログで確認できます。" :
-                kind == TemplateKind.Receive ? "「合図」が届くと、箱が上がります。" : "";
+                kind == TemplateKind.Receive ? "「" + DefaultTemplateMessage + "」が届くと、箱が上がります。" : "";
             var cues = kind == TemplateKind.Toggle ? new[] { 0.5, 2.5 } :
                 kind == TemplateKind.Cooldown ? new[] { 0.5, 1.25, 3.75 } : new[] { 0.5 };
             ShowExamplePreview(cardKey, title, examples[key].ToJson(false), 5, cues, hint,
-                kind == TemplateKind.Receive ? "合図" : null, pinned);
+                kind == TemplateKind.Receive ? DefaultTemplateMessage : null, pinned);
         }
 
         void ShowExamplePreview(string key, string title, string json, double seconds, double[] cues,
@@ -2127,29 +2168,34 @@ namespace Jcreatepp.Editor.Blocks
             {
                 if (GUILayout.Button(new GUIContent(preview == null ? "③ 動きを試す" : "③ 最新の動きを試す", EditorGUIUtility.IconContent("PlayButton").image, "右側の箱で動きを確かめます。シーン内のアイテムは変更しません。"), GUILayout.Height(26)))
                 {
-                    if (preview == null)
-                    {
-                        preview = new PreviewPanel();
-                        preview.Enable(Repaint);
-                    }
-                    preview.ShowCode(result.Code);
+                    OpenEditingPreview();
                     GUIUtility.ExitGUI();
                 }
             }
 
+            if (quickStart) DrawEditingPreview();
             EditorGUILayout.Space();
             var go = editingTarget;
             var canApply = hasCode && go != null && !EditorUtility.IsPersistent(go);
+            var quickPath = canApply ? QuickStartDestination() : "";
+            if (quickPath != "")
+                EditorGUILayout.LabelField("保存先 " + quickPath + " と同名の .json", EditorStyles.wordWrappedMiniLabel);
             if (canApply && NeedsTargetCopy(go))
                 EditorGUILayout.LabelField("開いた元のファイルを残し、「" + go.name + "」用に別名で保存します。", EditorStyles.wordWrappedMiniLabel);
             using (new EditorGUI.DisabledScope(!canApply))
             {
-                var label = go != null && !EditorUtility.IsPersistent(go) ? "④ 保存して「" + go.name + "」に設定" : "④ 保存してオブジェクトに設定";
+                var label = quickPath != "" ? "「" + go.name + "」に動きを付ける" :
+                    go != null && !EditorUtility.IsPersistent(go) ? "④ 保存して「" + go.name + "」に設定" : "④ 保存してオブジェクトに設定";
                 if (GUILayout.Button(new GUIContent(label, "コードを .js に書き出して、Item / Scriptable Item などを付けます。Ctrl+Z で戻るのはアイテムへの設定です。"), GUILayout.Height(26)))
                 {
                     ApplyToSelection();
                     GUIUtility.ExitGUI();
                 }
+            }
+            if (quickPath != "" && GUILayout.Button("保存先を変更して設定…", EditorStyles.miniButton))
+            {
+                ApplyToSelection(true);
+                GUIUtility.ExitGUI();
             }
             if (go == null || EditorUtility.IsPersistent(go)) EditorGUILayout.LabelField("①にシーン内のオブジェクトを入れてください。", EditorStyles.wordWrappedMiniLabel);
             using (new EditorGUI.DisabledScope(!hasCode))
@@ -2168,25 +2214,7 @@ namespace Jcreatepp.Editor.Blocks
                 if (!AssetDatabase.OpenAsset(lastWrittenScript))
                     notice = "JavaScript を開けませんでした: " + AssetDatabase.GetAssetPath(lastWrittenScript);
             }
-            if (preview != null)
-            {
-                EditorGUILayout.Space();
-                var auto = EditorGUILayout.ToggleLeft("編集したらプレビューを更新", autoPreview, EditorStyles.miniLabel);
-                if (auto != autoPreview)
-                {
-                    autoPreview = auto;
-                    SyncPreview();
-                }
-                if (GUILayout.Button("プレビューを閉じる", EditorStyles.miniButton))
-                {
-                    preview.Disable();
-                    preview = null;
-                    GUIUtility.ExitGUI();
-                }
-                DrawPreviewSizeButton();
-                preview.Draw(resultRect.width - 22f, true, expandPreview);
-                EditorGUILayout.Space();
-            }
+            if (!quickStart) DrawEditingPreview();
 
             if (applyResult != null)
             {
@@ -2226,6 +2254,37 @@ namespace Jcreatepp.Editor.Blocks
             EditorGUILayout.EndVertical();
             EditorGUILayout.EndScrollView();
             GUILayout.EndArea();
+        }
+
+        void DrawEditingPreview()
+        {
+            if (preview == null) return;
+            EditorGUILayout.Space();
+            var auto = EditorGUILayout.ToggleLeft("編集したらプレビューを更新", autoPreview, EditorStyles.miniLabel);
+            if (auto != autoPreview)
+            {
+                autoPreview = auto;
+                SyncPreview();
+            }
+            if (GUILayout.Button("プレビューを閉じる", EditorStyles.miniButton))
+            {
+                preview.Disable();
+                preview = null;
+                GUIUtility.ExitGUI();
+            }
+            DrawPreviewSizeButton();
+            preview.Draw(resultRect.width - 22f, true, expandPreview);
+            EditorGUILayout.Space();
+        }
+
+        void OpenEditingPreview()
+        {
+            if (preview == null)
+            {
+                preview = new PreviewPanel();
+                preview.Enable(Repaint);
+            }
+            preview.ShowCode(result.Code);
         }
 
         void DrawReferencePicker()
