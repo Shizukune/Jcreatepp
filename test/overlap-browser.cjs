@@ -156,11 +156,12 @@ async function run() {
     assert.equal(await evaluate('JSON.stringify(Blockly.serialization.workspaces.save(workspace))'), beforeRepair);
     await evaluate('workspace.undo(true)');
     assert.equal(await evaluate('JSON.stringify(Blockly.serialization.workspaces.save(workspace))'), afterRepair);
+    await until(() => evaluate("document.querySelector('#motionAssist').textContent.includes('続けたい動作')"),
+      'continuation placeholder guidance after Redo');
     await evaluate(`(() => {
       const guard = overlapTest.frame.getInputTargetBlock('DO');
       if (guard.data !== 'jcreatepp.template.continuation') throw Error('continuation placeholder missing');
       if (guard.getInputTargetBlock('CONDITION').getFieldValue('FLAG_NAME') !== '動作中') throw Error('unexpected flag name');
-      if (!document.querySelector('#motionAssist').textContent.includes('続けたい動作')) throw Error('placeholder guidance missing');
       const motion = Blockly.serialization.blocks.append({
         type:'jcreatepp_continuous_rotation',fields:{AXIS:'Y'},
         inputs:{SPEED:{shadow:{type:'math_number',fields:{NUM:90}}}},
