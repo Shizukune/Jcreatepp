@@ -23,9 +23,14 @@ class BeginnerTemplatesCheck
         Directory.CreateDirectory(args[0]);
         var type = typeof(BlockEditorWindow);
         var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        foreach (var name in new[] { "preview", "examplePreview", "inlinePreview" })
+            if (!type.GetField(name, flags).IsNotSerialized)
+                throw new Exception("live preview panels must not be restored by a Unity script reload");
         var cardWindow = new BlockEditorWindow();
         var cardLayout = new LayoutResult();
         cardLayout.Blocks.Add(new BlockBox { Box = new Box(320, 100, 100, 60) });
+        cardLayout.Bounds = new Box(320, 100, 20, 20);
+        if (cardLayout.DrawnBounds().Right != 420) throw new Exception("drawn bounds must include blocks outside the event frame");
         type.GetField("canvasLayout", flags).SetValue(cardWindow, cardLayout);
         type.GetField("pan", flags).SetValue(cardWindow, Vector2.zero);
         var canPlace = type.GetMethod("CanPlaceMotionCard", flags);
@@ -48,6 +53,7 @@ class BeginnerTemplatesCheck
         if (!BlockEditorWindow.HeaderInMouth(new Box(23, 37, 22, 18), mouth) ||
             !BlockEditorWindow.HeaderInMouth(new Box(12, 25, 24, 18), mouth) ||
             BlockEditorWindow.HeaderInMouth(new Box(5, 21, 16, 15), mouth) ||
+            BlockEditorWindow.HeaderInMouth(new Box(-400, 37, 430, 18), mouth) ||
             BlockEditorWindow.HeaderInMouth(new Box(23, 13, 22, 18), mouth) ||
             BlockEditorWindow.HeaderInMouth(new Box(4, 21, 16, 15), mouth) ||
             BlockEditorWindow.HeaderInMouth(new Box(104, 37, 22, 18), mouth))

@@ -87,6 +87,7 @@ async function run() {
           blockly.Events.disable();
           try { ws.clear(); } finally { blockly.Events.enable(); }
           this.click = blockly.serialization.blocks.append({type:'jcreatepp_on_interact',x:80,y:80}, ws);
+          this.unrelated = blockly.serialization.blocks.append({id:'unrelated-motion-test',type:'math_number',x:700,y:400}, ws);
         },
         get frame() { return ws.getTopBlocks(false).find(block => block.type === 'jcreatepp_on_update'); },
         point(block, x, y) {
@@ -134,8 +135,23 @@ async function run() {
     assert.equal(await evaluate(proposal), false, 'panning cannot create a proposal');
     await drag(await evaluate('overlapTest.points(overlapTest.frame)'));
     await until(() => evaluate(proposal), 'a proposal at 50% zoom');
+    const beforeRepair = await evaluate('JSON.stringify(Blockly.serialization.workspaces.save(workspace))');
+    await evaluate("overlapTest.button('クリックで開始（おすすめ）').click()");
+    const afterRepair = await evaluate(`(() => {
+      const click = workspace.getBlockById(overlapTest.click.id);
+      const flag = click.getInputTargetBlock('DO');
+      const frame = overlapTest.frame;
+      if (flag.getBoundingRectangle().right >= frame.getBoundingRectangle().left) throw Error('repaired events overlap');
+      const other = workspace.getBlockById('unrelated-motion-test').getRelativeToSurfaceXY();
+      if (other.x !== 700 || other.y !== 400) throw Error('repair moved an unrelated block');
+      return JSON.stringify(Blockly.serialization.workspaces.save(workspace));
+    })()`);
+    await until(() => evaluate("workspace.getUndoStack().at(-1)?.type === 'jcreatepp_motion_repair'"), 'the repair in Undo history');
+    await evaluate('workspace.undo(false)');
+    assert.equal(await evaluate('JSON.stringify(Blockly.serialization.workspaces.save(workspace))'), beforeRepair);
+    await evaluate('workspace.undo(true)');
+    assert.equal(await evaluate('JSON.stringify(Blockly.serialization.workspaces.save(workspace))'), afterRepair);
     await evaluate(`(() => {
-      overlapTest.button('クリックで開始（おすすめ）').click();
       const guard = overlapTest.frame.getInputTargetBlock('DO');
       if (guard.data !== 'jcreatepp.template.continuation') throw Error('continuation placeholder missing');
       if (guard.getInputTargetBlock('CONDITION').getFieldValue('FLAG_NAME') !== '動作中') throw Error('unexpected flag name');
@@ -195,7 +211,29 @@ async function run() {
       overlapTest.button('関連ブロックを見る').click();
     })()`);
     assert.equal(await evaluate('focusedConflict'), 'fixed-angle');
-    console.log('Overlap checks passed: drag, dismissal, same-position drop, zoom/pan, preview and conflict navigation.');
+    await evaluate(`(() => {
+      overlapTest.reset(); workspace.setScale(1); workspace.scroll(0,0);
+      overlapTest.click.moveBy(550, 0);
+      window.wideFrame = Blockly.serialization.blocks.append({
+        type:'jcreatepp_on_update',x:400,y:180,
+        inputs:{DO:{block:{type:'jcreatepp_send_message_to_item',fields:{ITEM_NAME:'target',MESSAGE:'W'.repeat(14)}}}},
+      },workspace);
+    })()`);
+    await delay(100);
+    const wideDrop = await evaluate(`(() => {
+      const block = wideFrame;
+      const click = overlapTest.click;
+      const mouth = click.getInput('DO').connection.getOffsetInBlock();
+      const header = block.getInput('DO').connection.getOffsetInBlock().y;
+      const bounds = block.getBoundingRectangle();
+      return {from:overlapTest.point(block,15,17),
+        to:overlapTest.point(click,mouth.x+25-(bounds.right-bounds.left),mouth.y+27-header/2)};
+    })()`);
+    await drag(wideDrop);
+    await until(() => evaluate('wideFrame.getRelativeToSurfaceXY().y !== 180'), 'the wide event drop');
+    await delay(100);
+    assert.equal(await evaluate(proposal), false, 'the far edge of a wide block is not its leading header');
+    console.log('Overlap checks passed: native drag, wider tolerance, dismissal, zoom/pan, layout and Undo/Redo, preview and conflict navigation.');
   } finally {
     if (socket?.readyState === WebSocket.OPEN) {
       send('Browser.close', {}).catch(() => {});

@@ -26,7 +26,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Setup Pages
@@ -43,6 +43,11 @@ jobs:
 
       - name: Build Jcreate++ app
         run: npm run build
+
+      - name: Test Jcreate++ app in Chrome
+        run: |
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          node test/overlap-browser.cjs
 
       - name: Build with VitePress
         run: npm run docs:build

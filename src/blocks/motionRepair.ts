@@ -141,17 +141,30 @@ function eventPair(ws: Blockly.Workspace, clickId: string, frameId: string) {
   const clicks = tops.filter(b => b.type === interact);
   const frames = tops.filter(b => b.type === update);
   const source = frames.find(b => b.id === frameId);
-  if (clicks.length !== 1 || clicks[0].id !== clickId || !clicks[0].isEnabled() ||
-      !source || frames.length > 2 || frames.some(b => !b.isEnabled())) return null;
+  const click = clicks.find(b => b.id === clickId);
+  const fail = (error: string, blockId: string) => ({ ok: false as const, error, blockId });
+  if (!source || !click)
+    return fail('対象のイベントを確認できませんでした。もう一度重ねてください。', source ? clickId : frameId);
+  if (clicks.length !== 1)
+    return fail('インタラクト時が複数あります。クリックに使うものを1つにしてから重ねてください。', clicks.find(b => b !== click)!.id);
+  if (!click.isEnabled())
+    return fail('インタラクト時が無効です。有効にしてから重ねてください。', clickId);
+  if (frames.length > 2)
+    return fail('毎フレームが3つ以上あります。残すイベントと、そこにまとめるイベントを確認してください。', frames.find(b => b !== source)!.id);
+  const disabled = frames.find(b => !b.isEnabled());
+  if (disabled)
+    return fail('無効な毎フレームがあります。有効にするか、動作をどこにまとめるか確認してください。', disabled.id);
   // Preserve any event-level metadata. Removing an annotated duplicate could lose draft information.
   const dest = frames.find(b => b !== source);
-  if (dest && (source.data || source.getCommentText())) return null;
+  if (dest && (source.data || source.getCommentText()))
+    return fail('重ねた毎フレームにメモなどの情報があります。残すイベントにその情報を移してから重ねてください。', source.id);
   const action = source.getInputTargetBlock('DO');
-  if (dest && action && !action.isEnabled()) return null;
-  return { click: clicks[0], source, dest, action };
+  if (dest && action && !action.isEnabled())
+    return fail('重ねた毎フレームの先頭の動作が無効です。残す動作を確認してください。', action.id);
+  return { ok: true as const, click, source, dest, action };
 }
 
-function rewriteEvent(ws: Blockly.Workspace, pair: NonNullable<ReturnType<typeof eventPair>>, mode: MotionMode,
+function rewriteEvent(ws: Blockly.Workspace, pair: Extract<ReturnType<typeof eventPair>, { ok: true }>, mode: MotionMode,
   separateX?: number) {
   const { click, source, dest, action } = pair;
   const { flag, condition } = motionGate(ws, mode);
@@ -182,12 +195,10 @@ export function prepareMotionRepair(ws: Blockly.Workspace, id: string, mode: Mot
   try {
     Blockly.serialization.workspaces.load(before, scratch);
     const pair = clickId ? eventPair(scratch, clickId, id) : null;
+    if (pair && !pair.ok) return pair;
     const runs = clickId ? [] : scan(scratch).runs;
-    if (clickId ? !pair : runs[0]?.[0]?.id !== id) return {
-      ok: false, error: clickId
-        ? '有効なインタラクト時を1つ、毎フレームを2つまでにして、編集済みの見出しや空欄がある場合は確認してください。'
-        : '組み方の提案を更新しました。対象を選び直してください。',
-    };
+    if (!pair && runs[0]?.[0]?.id !== id)
+      return { ok: false, error: '組み方の提案を更新しました。対象を選び直してください。' };
 
     const ids = new Set(runs.flat().map(b => b.id));
     const convert = () => workspaceToProgram(scratch, javascriptGenerator as unknown as Blockly.CodeGenerator);

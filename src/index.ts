@@ -21,9 +21,9 @@ import { programToJS } from './codegen';
 import { collectUnityRequirements, formatUnityRequirements } from './unityRequirements';
 import { describeScriptSize, scriptByteLength } from './unitySetup';
 import { CONTINUATION_TEMPLATE, inspectMotion, prepareMotionRepair, type MotionIssue } from './blocks/motionRepair';
-import { overlappedClickEvent } from './blocks/eventOverlap';
+import { overlappedClickEvent, placeRepairedFrame } from './blocks/eventOverlap';
 import { applyMotionRepair, MOTION_REPAIR_EVENT } from './blocks/applyMotionRepair';
-import { validateWorkspace } from './validator';
+import { motionConflicts, validateWorkspace } from './validator';
 import { save, load, saveToFile, loadFromFile } from './serialization';
 import { toolbox } from './toolbox';
 import { installDemoTooltips } from './demos/tooltip';
@@ -353,16 +353,15 @@ const motionAssist = document.getElementById('motionAssist')!;
 let motionNotice = '';
 let motionSnapshot = '';
 let motionInspection: ReturnType<typeof inspectMotion>;
+let motionConflictIssues: MotionIssue[] = [];
 let overlap: { clickId: string; frameId: string; snapshot: string; start: ReturnType<typeof prepareMotionRepair>; toggle: ReturnType<typeof prepareMotionRepair> } | null = null;
 let overlapDrag: { id: string; move?: Blockly.Events.BlockMove } | null = null;
 
 function inspectOverlap(clickId: string, frameId: string) {
-  const separateX = Math.max(...ws.getTopBlocks(false).filter(b => b.id !== frameId)
-    .map(b => b.getBoundingRectangle().right)) + 24;
   return {
     clickId, frameId, snapshot: JSON.stringify(Blockly.serialization.workspaces.save(ws)),
-    start: prepareMotionRepair(ws, frameId, 'start', clickId, separateX),
-    toggle: prepareMotionRepair(ws, frameId, 'toggle', clickId, separateX),
+    start: prepareMotionRepair(ws, frameId, 'start', clickId),
+    toggle: prepareMotionRepair(ws, frameId, 'toggle', clickId),
   };
 }
 
@@ -381,18 +380,20 @@ function drawMotionAssist() {
   const snapshot = JSON.stringify(Blockly.serialization.workspaces.save(ws));
   if (motionSnapshot !== snapshot) {
     motionInspection = inspectMotion(ws);
+    motionConflictIssues = motionConflicts(ws).map(conflict => ({ id: conflict.block.id, reason: conflict.message }));
     motionSnapshot = snapshot;
   }
   const { suggestions, issues } = motionInspection;
   motionAssist.replaceChildren();
   const emptyGuard = ws.getAllBlocks(false).find(b => b.isEnabled() && b.data === CONTINUATION_TEMPLATE && !b.getInputTargetBlock('DO'));
-  motionAssist.hidden = !suggestions.length && !issues.length && !motionNotice && !overlap && !emptyGuard;
+  const conflicts = overlap ? [] : motionConflictIssues;
+  motionAssist.hidden = !suggestions.length && !issues.length && !conflicts.length && !motionNotice && !overlap && !emptyGuard;
   if (overlap) {
     const candidate = overlap;
     const heading = document.createElement('strong');
-    heading.textContent = 'インタラクト（クリックした後）も動かしますか？';
+    heading.textContent = 'クリックをきっかけに動き始めますか？';
     const hint = document.createElement('p');
-    hint.textContent = '重ねただけでは、毎フレームの処理はクリックと関係なく動きます。クリックで動き始める形に組み替えられます。';
+    hint.textContent = '組み替えると、この動きはクリックするまで止まっています。';
     motionAssist.append(heading, hint);
     for (const mode of ['start', 'toggle'] as const) {
       const plan = candidate[mode];
@@ -409,7 +410,9 @@ function drawMotionAssist() {
       button.addEventListener('click', () => {
         overlap = null;
         try {
-          applyMotionRepair(ws, plan.before, plan.after);
+          applyMotionRepair(ws, plan.before, plan.after, () => {
+            if (plan.guardId) placeRepairedFrame(ws, plan.guardId, candidate.frameId, candidate.clickId);
+          });
           if (plan.guardId) ws.centerOnBlock(plan.guardId);
         } catch {
           motionNotice = 'ブロックが変わったため、もう一度重ねて提案を表示してください。';
@@ -419,15 +422,19 @@ function drawMotionAssist() {
       motionAssist.append(button);
     }
     const separate = document.createElement('button');
-    separate.textContent = '別々のイベントとして使う';
+    const duplicateFrames = ws.getTopBlocks(false).filter(b => b.type === 'jcreatepp_on_update').length > 1;
+    separate.textContent = duplicateFrames ? '提案を閉じる' : '別々のイベントとして使う';
     separate.addEventListener('click', () => {
       overlap = null;
-      motionNotice = '別々のイベントとして残しました。';
+      motionNotice = duplicateFrames
+        ? '書き出すには、毎フレームを1つにまとめてください。'
+        : '別々のイベントとして残しました。';
       drawMotionAssist();
     });
     motionAssist.append(separate);
   }
   if (emptyGuard) motionAssist.append(motionIssueRow({ id: emptyGuard.id, reason: 'もしフラグがオンなら、の中に続けたい動作を置いてください。' }));
+  for (const conflict of conflicts) motionAssist.append(motionIssueRow(conflict));
   if (motionNotice) {
     const status = document.createElement('p');
     status.setAttribute('role', 'status');

@@ -323,6 +323,7 @@ test('drop geometry needs the leading header inside the statement mouth', () => 
   assert.equal(headerInMouth({ ...header, top: 1, bottom: 35 }, mouth), false, 'owner header');
   assert.equal(headerInMouth({ ...header, top: 13, bottom: 43 }, mouth), true, 'offset toward the owner header');
   assert.equal(headerInMouth({ ...header, left: -2, right: 21 }, mouth), false, 'grazing the outer edge');
+  assert.equal(headerInMouth({ ...header, left: -400, right: 30 }, mouth), false, 'far edge of a wide header');
   assert.equal(headerInMouth({ ...header, left: 104, right: 210 }, mouth), false, 'independent placement');
 });
 
@@ -391,4 +392,12 @@ test('overlap repair rejects stale IDs and new frame conflicts without editing',
   assert.equal(plan.ok, false);
   if (!plan.ok) assert.equal(plan.blockId, existing.inputs?.DO.block.id);
   assert.deepEqual(saveWorkspace(ws), before);
+
+  const annotated = loadWorkspace(workspace(clickEvent, existing, { ...dropped, data: 'draft note' } as typeof dropped));
+  const blocked = prepareMotionRepair(annotated, dropped.id, 'start', clickEvent.id);
+  assert.equal(blocked.ok, false);
+  if (!blocked.ok) {
+    assert.equal(blocked.blockId, dropped.id);
+    assert.match(blocked.error, /メモ/);
+  }
 });

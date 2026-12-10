@@ -2,13 +2,14 @@ import * as Blockly from 'blockly/core';
 
 type Bounds = { left: number; top: number; right: number; bottom: number };
 
-/** Compare the header alone, with modest tolerance around the statement mouth. */
+/** Use the leading part of the header, with tolerance around the statement mouth. */
 export function headerInMouth(header: Bounds, mouth: Bounds): boolean {
-  const width = Math.min(header.right, mouth.right) - Math.max(header.left, mouth.left);
+  const leadRight = Math.min(header.right, header.left + 72);
+  const width = Math.min(leadRight, mouth.right) - Math.max(header.left, mouth.left);
   const height = Math.min(header.bottom, mouth.bottom) - Math.max(header.top, mouth.top);
   if (width < 6 || height < 4) return false;
   const tolerance = 4;
-  const paddedWidth = Math.min(header.right, mouth.right + tolerance) - Math.max(header.left, mouth.left - tolerance);
+  const paddedWidth = Math.min(leadRight, mouth.right + tolerance) - Math.max(header.left, mouth.left - tolerance);
   const paddedHeight = Math.min(header.bottom, mouth.bottom + tolerance) - Math.max(header.top, mouth.top - tolerance);
   return paddedWidth * paddedHeight >= 64;
 }
@@ -42,4 +43,25 @@ export function overlappedClickEvent(ws: Blockly.WorkspaceSvg, id: string, drop:
     return mouth != null && headerInMouth(header, mouth);
   });
   return hits.length === 1 ? hits[0].id : null;
+}
+
+/** Use the final renderer bounds, including the newly added flag and condition. */
+export function placeRepairedFrame(ws: Blockly.WorkspaceSvg, guardId: string, droppedId: string, clickId: string): void {
+  const frame = ws.getBlockById(guardId)?.getRootBlock();
+  if (!frame || frame.type !== 'jcreatepp_on_update') return;
+  Blockly.renderManagement.triggerQueuedRenders(ws);
+  const bounds = frame.getBoundingRectangle();
+  const inRow = ws.getTopBlocks(false).filter(block => block !== frame).map(block => block.getBoundingRectangle())
+    .filter(b => b.top < bounds.bottom && b.bottom > bounds.top).sort((a, b) => a.left - b.left);
+  const gap = 24;
+  const click = ws.getBlockById(clickId);
+  const independent = frame.id === droppedId;
+  if (!independent && !inRow.some(b => b.left < bounds.right && b.right > bounds.left)) return;
+  let left = independent && click ? click.getBoundingRectangle().right + gap : bounds.left;
+  const width = bounds.right - bounds.left;
+  for (const block of inRow) {
+    if (left + width + gap <= block.left) break;
+    if (left < block.right + gap) left = block.right + gap;
+  }
+  frame.moveBy(left - bounds.left, 0);
 }

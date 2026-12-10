@@ -64,12 +64,13 @@ namespace Jcreatepp.Editor.Blocks
         [SerializeField] Vector2 codeScroll;
         [SerializeField] string selectedId = "";
         [SerializeField] bool autoPreview = true;
-        PreviewPanel preview;
-        PreviewPanel examplePreview;
+        // These own live render and simulator state. Recreate them on demand after a script reload.
+        [NonSerialized] PreviewPanel preview;
+        [NonSerialized] PreviewPanel examplePreview;
         string examplePreviewTitle;
         string examplePreviewHint;
         Vector2 examplePreviewScroll;
-        PreviewPanel inlinePreview;
+        [NonSerialized] PreviewPanel inlinePreview;
         string inlinePreviewKey;
         bool expandPreview;
         Action pendingExample;
@@ -1497,9 +1498,8 @@ namespace Jcreatepp.Editor.Blocks
             if (overlapClick != "")
             {
                 overlapFrameId = b.Id;
-                var separateX = layout.Layout(ws.Tops).Bounds.Right + 24;
-                overlapStart = core.RepairMotion(state.Json, b.Id, "start", overlapClick, separateX);
-                overlapToggle = core.RepairMotion(state.Json, b.Id, "toggle", overlapClick, separateX);
+                overlapStart = core.RepairMotion(state.Json, b.Id, "start", overlapClick);
+                overlapToggle = core.RepairMotion(state.Json, b.Id, "toggle", overlapClick);
             }
         }
 
@@ -1536,11 +1536,12 @@ namespace Jcreatepp.Editor.Blocks
 
         internal static bool HeaderInMouth(Box header, Box mouth)
         {
-            var width = Math.Min(header.Right, mouth.Right) - Math.Max(header.X, mouth.X);
+            var leadRight = Math.Min(header.Right, header.X + 72);
+            var width = Math.Min(leadRight, mouth.Right) - Math.Max(header.X, mouth.X);
             var height = Math.Min(header.Bottom, mouth.Bottom) - Math.Max(header.Y, mouth.Y);
             if (width < 6 || height < 4) return false;
             const float tolerance = 4;
-            var paddedWidth = Math.Min(header.Right, mouth.Right + tolerance) - Math.Max(header.X, mouth.X - tolerance);
+            var paddedWidth = Math.Min(leadRight, mouth.Right + tolerance) - Math.Max(header.X, mouth.X - tolerance);
             var paddedHeight = Math.Min(header.Bottom, mouth.Bottom + tolerance) - Math.Max(header.Y, mouth.Y - tolerance);
             return paddedWidth * paddedHeight >= 64;
         }
@@ -2183,19 +2184,33 @@ namespace Jcreatepp.Editor.Blocks
         {
             if (overlapFrameId == "" || overlapCardVisible || dragging != null) return;
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-            EditorGUILayout.LabelField("インタラクト（クリックした後）も動かしますか？", EditorStyles.wordWrappedLabel);
-            EditorGUILayout.HelpBox("重ねただけでは毎フレームはインタラクトと関係なく動きます。インタラクト時に動き始める形に組み替えられます。", MessageType.Info);
+            EditorGUILayout.LabelField("クリックをきっかけに動き始めますか？", EditorStyles.wordWrappedLabel);
+            EditorGUILayout.HelpBox("組み替えると、この動きはクリックするまで止まっています。", MessageType.Info);
             DrawEventOverlapChoice(overlapStart, "クリックで開始（おすすめ）");
             if (overlapToggle.Ok || overlapStart.Ok || overlapToggle.Error != overlapStart.Error || overlapToggle.BlockId != overlapStart.BlockId)
                 DrawEventOverlapChoice(overlapToggle, "クリックで開始・停止");
-            if (GUILayout.Button("別々のイベントとして使う")) DismissEventOverlap();
+            if (GUILayout.Button(EventOverlapDismissLabel())) DismissEventOverlap();
             EditorGUILayout.EndVertical();
+        }
+
+        bool HasMultipleFrameEvents()
+        {
+            var count = 0;
+            foreach (var block in ws.Tops)
+                if (block.Type == "jcreatepp_on_update" && ++count > 1) return true;
+            return false;
+        }
+
+        string EventOverlapDismissLabel()
+        {
+            return HasMultipleFrameEvents() ? "提案を閉じる" : "別々のイベントとして使う";
         }
 
         void DismissEventOverlap()
         {
+            var multipleFrames = HasMultipleFrameEvents();
             ClearEventOverlap();
-            notice = "別々のイベントとして残しました。";
+            notice = multipleFrames ? "書き出すには、毎フレームを1つにまとめてください。" : "別々のイベントとして残しました。";
             Repaint();
             GUIUtility.ExitGUI();
         }
@@ -2220,6 +2235,7 @@ namespace Jcreatepp.Editor.Blocks
             {
                 var next = BlockWorkspace.FromJson(repair.Json);
                 LoadMissingShapes(next);
+                PlaceRepairedFrame(next, repair.GuardId);
                 ws = next;
                 Commit("クリックから続く動きに組み替え");
                 notice = "インタラクト時にフラグを設定し、毎フレームで動きを続ける形にしました。";
@@ -2230,6 +2246,38 @@ namespace Jcreatepp.Editor.Blocks
                 notice = "組み替えたブロックを読み込めませんでした。";
             }
             GUIUtility.ExitGUI();
+        }
+
+        void PlaceRepairedFrame(BlockWorkspace next, string guardId)
+        {
+            var frame = next.Find(guardId);
+            while (frame != null && frame.Parent != null) frame = frame.Parent;
+            if (frame == null || frame.Type != "jcreatepp_on_update") return;
+
+            var bounds = layout.Layout(new[] { frame }).DrawnBounds();
+            var inRow = new List<Box>();
+            var clickRight = bounds.X;
+            var overlaps = false;
+            foreach (var other in next.Tops)
+            {
+                if (other == frame) continue;
+                var box = layout.Layout(new[] { other }).DrawnBounds();
+                if (other.Type == "jcreatepp_on_interact") clickRight = box.Right;
+                if (box.Y >= bounds.Bottom || box.Bottom <= bounds.Y) continue;
+                inRow.Add(box);
+                overlaps |= box.X < bounds.Right && box.Right > bounds.X;
+            }
+            var independent = frame.Id == overlapFrameId;
+            if (!independent && !overlaps) return;
+            const float gap = 24;
+            var left = independent ? clickRight + gap : bounds.X;
+            inRow.Sort((a, b) => a.X.CompareTo(b.X));
+            foreach (var box in inRow)
+            {
+                if (left + bounds.W + gap <= box.X) break;
+                if (left < box.Right + gap) left = box.Right + gap;
+            }
+            frame.X += left - bounds.X;
         }
 
         void DrawMotionIssue(CoreHost.MotionIssue issue)
@@ -2311,14 +2359,15 @@ namespace Jcreatepp.Editor.Blocks
             var cardY = card.y;
             EditorGUI.DrawRect(card, CanvasColour);
             Outline(card, SelectColour, 1, 3);
-            GUI.Label(new Rect(cardX + 10, cardY + 7, width - 20, 24), "インタラクト（クリックした後）も動かしますか？", EditorStyles.wordWrappedLabel);
+            GUI.Label(new Rect(cardX + 10, cardY + 7, width - 20, 24),
+                eventOverlap ? "クリックをきっかけに動き始めますか？" : "インタラクト（クリックした後）も動かしますか？", EditorStyles.wordWrappedLabel);
             GUI.Label(new Rect(cardX + 10, cardY + 31, width - 20, eventOverlap ? 39 : 20),
-                eventOverlap ? "重ねただけでは、毎フレームの処理はインタラクトと関係なく動きます。" : "続く動きを毎フレームにまとめます。",
+                eventOverlap ? "組み替えると、この動きはクリックするまで止まっています。" : "続く動きを毎フレームにまとめます。",
                 EditorStyles.wordWrappedMiniLabel);
             var buttonY = cardY + (eventOverlap ? 75 : 56);
             var start = GUI.Button(new Rect(cardX + 10, buttonY, width - 20, 23), "クリックで開始（おすすめ）");
             var toggle = GUI.Button(new Rect(cardX + 10, buttonY + 27, width - 20, 23), "クリックで開始・停止");
-            if (eventOverlap && GUI.Button(new Rect(cardX + 10, buttonY + 54, width - 20, 23), "別々のイベントとして使う"))
+            if (eventOverlap && GUI.Button(new Rect(cardX + 10, buttonY + 54, width - 20, 23), EventOverlapDismissLabel()))
                 DismissEventOverlap();
             if (start || toggle)
             {

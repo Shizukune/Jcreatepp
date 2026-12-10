@@ -34,14 +34,24 @@ class MotionRepairEvent extends Blockly.Events.Abstract {
 }
 
 /** Commit only after loading succeeds. No partial changes are published to Undo or listeners. */
-export function applyMotionRepair(ws: Blockly.Workspace, before: State, after: State): void {
+export function applyMotionRepair(ws: Blockly.Workspace, before: State, after: State, adjustLayout?: () => void): void {
   if (JSON.stringify(Blockly.serialization.workspaces.save(ws)) !== JSON.stringify(before))
     throw new Error('対象が変更されました。');
+  let applied = after;
   try {
     loadWithoutEvents(after, ws);
+    if (adjustLayout) {
+      Blockly.Events.disable();
+      try {
+        adjustLayout();
+        applied = Blockly.serialization.workspaces.save(ws);
+      } finally {
+        Blockly.Events.enable();
+      }
+    }
   } catch (error) {
     loadWithoutEvents(before, ws);
     throw error;
   }
-  Blockly.Events.fire(new MotionRepairEvent(ws, before, after));
+  Blockly.Events.fire(new MotionRepairEvent(ws, before, applied));
 }

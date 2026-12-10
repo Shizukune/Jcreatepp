@@ -101,6 +101,23 @@ namespace Jcreatepp.Editor.Blocks
         public readonly Dictionary<BlockNode, BlockBox> ByNode = new Dictionary<BlockNode, BlockBox>();
         public Box Bounds;
 
+        internal Box DrawnBounds()
+        {
+            var left = Bounds.X;
+            var top = Bounds.Y;
+            var right = Bounds.Right;
+            var bottom = Bounds.Bottom;
+            foreach (var block in Blocks)
+            {
+                var box = block.Box;
+                left = Math.Min(left, box.X);
+                top = Math.Min(top, box.Y);
+                right = Math.Max(right, box.Right);
+                bottom = Math.Max(bottom, box.Bottom);
+            }
+            return new Box(left, top, right - left, bottom - top);
+        }
+
         /// <summary>The block drawn on top at this point (deepest), or null.</summary>
         public BlockBox HitBlock(float x, float y)
         {
