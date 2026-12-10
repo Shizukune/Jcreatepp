@@ -141,7 +141,10 @@ export function collectWarnings(workspace: Blockly.Workspace): Map<Blockly.Block
     }
   }
 
-  warnMotionConflicts(allBlocks, warn);
+  for (const conflict of motionConflicts(workspace)) {
+    const prior = warnings.get(conflict.block);
+    warnings.set(conflict.block, prior ? prior + '\n' + conflict.message : conflict.message);
+  }
 
   return warnings;
 }
@@ -156,7 +159,9 @@ export function blockRuns(block: Blockly.Block): boolean {
  * combined by the generated code (src/codegen/pose.ts); these are the exceptions, where the result
  * would be one block's move only.
  */
-function warnMotionConflicts(allBlocks: Blockly.Block[], warn: (block: Blockly.Block, message: string | null) => void): void {
+export function motionConflicts(workspace: Blockly.Workspace, ignored = new Set<string>()) {
+  const allBlocks = workspace.getAllBlocks(false).filter(b => b.isEnabled() && !ignored.has(b.id));
+  const conflicts: { block: Blockly.Block; key: string; message: string }[] = [];
   for (const channel of ['position', 'rotation'] as Channel[]) {
     const writers = allBlocks.filter((b) => blockRuns(b) && channelsWrittenBy(b.type).includes(channel));
     if (writers.length < 2) continue;
@@ -166,19 +171,24 @@ function warnMotionConflicts(allBlocks: Blockly.Block[], warn: (block: Blockly.B
     };
     const what = CHANNEL_LABEL[channel];
     for (const block of writers) {
-      switch (uncombinable(block.type, channel, findEventContext(block))) {
+      const kind = uncombinable(block.type, channel, findEventContext(block));
+      const warn = (message: string) => conflicts.push({ block, message,
+        key: JSON.stringify([kind, channel, block.id, writers.filter(b => b !== block).map(b => b.id).sort()]),
+      });
+      switch (kind) {
         case 'physics':
-          warn(block, `「${blockLabel(block.type)}」は物理でアイテムを動かすので、ほかに${what}を動かすブロック（${others(block)}）と動きを足し合わせられません。`);
+          warn(`「${blockLabel(block.type)}」は物理でアイテムを動かすので、ほかに${what}を動かすブロック（${others(block)}）と動きを足し合わせられません。`);
           break;
         case 'chase':
-          warn(block, `追いかけるギミックは毎フレーム向きを決め直すので、ほかに${what}を変えるブロック（${others(block)}）の回転は消えてしまいます。`);
+          warn(`追いかけるギミックは毎フレーム向きを決め直すので、ほかに${what}を変えるブロック（${others(block)}）の回転は消えてしまいます。`);
           break;
         case 'set':
-          warn(block, `「${blockLabel(block.type)}」を「毎フレーム」の中で使うと毎フレーム${what}が決め直されるので、ほかに${what}を動かすブロック（${others(block)}）の動きは消えてしまいます。`);
+          warn(`「${blockLabel(block.type)}」を「毎フレーム」の中で使うと毎フレーム${what}が決め直されるので、ほかに${what}を動かすブロック（${others(block)}）の動きは消えてしまいます。`);
           break;
       }
     }
   }
+  return conflicts;
 }
 
 function validateNames(block: Blockly.Block, warn: (block: Blockly.Block, message: string | null) => void): void {

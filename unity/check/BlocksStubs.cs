@@ -62,6 +62,7 @@ namespace UnityEngine
     }
     public static class GUI
     {
+        public static bool Button(Rect position, string text) { return false; }
         public static Matrix4x4 matrix;
         public static void Label(Rect position, string text, GUIStyle style) { }
         public static void Label(Rect position, GUIContent content) { }

@@ -847,3 +847,17 @@ body {
 .partsMsg.partsWarn {
   color: var(--warning);
 }
+
+#motionAssist {
+  padding: 10px;
+  border: 2px solid #2f7896;
+  background: #eaf6fc;
+  color: #16364a;
+  max-height: 35vh;
+  overflow: auto;
+  flex-shrink: 0;
+}
+#motionAssist p { margin: 4px 0 8px; }
+.motionChoice { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.motionChoice strong { width: 100%; }
+.motionChoice button:first-of-type { font-weight: bold; }

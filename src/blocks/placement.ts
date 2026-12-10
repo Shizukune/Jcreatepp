@@ -110,6 +110,10 @@ export const STATEMENT_PLACEMENT_RULES: Record<string, StatementRule> = {
  * The first placement violation for a statement block, or null if it may be placed here.
  * Checked in a fixed order: event allow-list, event deny-list, sequence, if, run-for.
  */
+export function placementCode(blockType: string): string {
+  return STATEMENT_PLACEMENT_RULES[blockType] === everyFrameOnly ? 'every-frame-only' : 'statement-placement';
+}
+
 export function placementError(blockType: string, p: Placement): string | null {
   const rule = STATEMENT_PLACEMENT_RULES[blockType];
   if (!rule) return null;

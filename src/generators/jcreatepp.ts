@@ -26,12 +26,21 @@ import {
   UNIQUE_EVENT_BLOCK_TYPES,
   type EventContext,
 } from '../blocks/context';
-import { blockLabel, placementError, valueInSequenceError } from '../blocks/placement';
+import { blockLabel, placementCode, placementError, valueInSequenceError } from '../blocks/placement';
 import { collectVariables } from '../variables';
 
 // ── 変換結果 ──
 
+type ConversionDiagnostic = { code: string; blockId: string; index: number };
+const diagnostics = new WeakMap<string[], Map<number, ConversionDiagnostic>>();
+
+function identify(errors: string[], index: number, code: string, block: Blockly.Block): void {
+  const found = diagnostics.get(errors);
+  if (found && !found.has(index)) found.set(index, { code, blockId: block.id, index });
+}
+
 export type ConvertResult = {
+  diagnostics: ConversionDiagnostic[];
   program: Program;
   errors: string[];
   warnings: string[];
@@ -48,6 +57,12 @@ export function workspaceToProgram(
   generator: Blockly.CodeGenerator,
 ): ConvertResult {
   const errors: string[] = [];
+  const found = new Map<number, ConversionDiagnostic>();
+  diagnostics.set(errors, found);
+  const report = (block: Blockly.Block, code: string, message: string) => {
+    identify(errors, errors.length, code, block);
+    errors.push(message);
+  };
   const warnings: string[] = [];
   const program: Program = {};
 
@@ -73,15 +88,15 @@ export function workspaceToProgram(
     const action = template === 'jcreatepp.template.cooldown' && first?.type === 'jcreatepp_start_cooldown'
       ? first.getNextBlock()
       : first;
-    if (!action) errors.push('組み方テンプレートの「ここに動作を置く」に、動作を入れてください。');
+    if (!action) report(block, 'template-action', '組み方テンプレートの「ここに動作を置く」に、動作を入れてください。');
     if (template === 'jcreatepp.template.condition' && !condition) {
-      errors.push('組み方テンプレートの「もし」に、条件を入れてください。');
+      report(block, 'template-condition', '組み方テンプレートの「もし」に、条件を入れてください。');
     }
     if (template === 'jcreatepp.template.cooldown') {
       const active = condition?.type === 'jcreatepp_not' ? condition.getInputTargetBlock('BOOL') : null;
       const name = active?.type === 'jcreatepp_cooldown_active' ? active.getFieldValue('COOLDOWN_NAME') : '';
       if (!name?.trim() || first?.type !== 'jcreatepp_start_cooldown' || first.getFieldValue('COOLDOWN_NAME') !== name) {
-        errors.push('連打防止テンプレートでは、「クールダウン中」の条件と、最初に置く「クールダウンを開始する」の名前をそろえてください。');
+        report(block, 'template-cooldown', '連打防止テンプレートでは、「クールダウン中」の条件と、最初に置く「クールダウンを開始する」の名前をそろえてください。');
       }
     }
     if (template === 'jcreatepp.template.toggle') {
@@ -93,7 +108,7 @@ export function workspaceToProgram(
         toggle = toggle.getNextBlock();
       }
       if (!name?.trim() || !toggle) {
-        errors.push('開始・停止テンプレートでは、「インタラクト時」の直下に「もし」で読むフラグと同じ名前の切り替えを置いてください。');
+        report(block, 'template-toggle', '開始・停止テンプレートでは、「インタラクト時」の直下に「もし」で読むフラグと同じ名前の切り替えを置いてください。');
       }
     }
   }
@@ -104,7 +119,7 @@ export function workspaceToProgram(
     if (type === 'jcreatepp_on_receive') {
       const message = block.getFieldValue('MESSAGE') || '';
       if (!message.trim()) {
-        errors.push('「メッセージを受け取ったとき」のメッセージ名を入力してください。');
+        report(block, 'receive-name', '「メッセージを受け取ったとき」のメッセージ名を入力してください。');
         continue;
       }
       const handler = blockToHandler(block, type as EventContext, generator, errors);
@@ -119,7 +134,7 @@ export function workspaceToProgram(
         eventCounts[type] = (eventCounts[type] || 0) + 1;
 
         if (eventCounts[type] > 1) {
-          errors.push(`「${blockLabel(type)}」が複数あります。同種イベントは1つまでです。`);
+          report(block, 'duplicate-event', `「${blockLabel(type)}」が複数あります。同種イベントは1つまでです。`);
           continue; // 2個目以降は無視
         }
       }
@@ -129,7 +144,7 @@ export function workspaceToProgram(
     } else if (type === 'jcreatepp_ride_template') {
       rideTemplateCount++;
       if (rideTemplateCount > 1) {
-        errors.push('「乗り物ギミック」はワークスペースに1つまでです。');
+        report(block, 'duplicate-ride', '「乗り物ギミック」はワークスペースに1つまでです。');
         continue;
       }
       const forwardSpeed = resolveValueExpr(block, 'FORWARD_SPEED', null as any, generator, errors, false);
@@ -140,7 +155,7 @@ export function workspaceToProgram(
     } else if (type === 'jcreatepp_chase_template') {
       chaseTemplateCount++;
       if (chaseTemplateCount > 1) {
-        errors.push('「追いかけるギミック」はワークスペースに1つまでです。');
+        report(block, 'duplicate-chase', '「追いかけるギミック」はワークスペースに1つまでです。');
         continue;
       }
       const moveSpeed = resolveValueExpr(block, 'MOVE_SPEED', null as any, generator, errors, false);
@@ -151,13 +166,13 @@ export function workspaceToProgram(
       // 動作ブロックなど、イベント・テンプレート以外がトップレベルにある場合はエラー
       // （※条件・数値ブロックなどは孤立していてもジェネレータは無視するか、接続されていないエラーになるが、ここでは動作ブロックを明示的に弾く意図）
       if (block.previousConnection || block.nextConnection) {
-        errors.push(`「${blockLabel(type)}」がイベントブロックの外にあります。イベントブロックの中に配置してください。`);
+        report(block, 'outside-event', `「${blockLabel(type)}」がイベントブロックの外にあります。イベントブロックの中に配置してください。`);
       }
     }
   }
 
   program.variables = collectVariables(program);
-  return { program, errors, warnings };
+  return { program, errors, warnings, diagnostics: [...found.values()] };
 }
 
 // ── ハンドラ変換 ──
@@ -194,13 +209,17 @@ function blockToStmt(
   inIf: boolean = false,
   inContinuousBody: boolean = false,
 ): Stmt | null {
+  if (!block.isEnabled()) return null;
   // Where may this block go? Shared with the editor warnings (src/blocks/placement.ts).
   const placement = placementError(block.type, { event: eventType, inSequence, inIf, inRunFor: inContinuousBody });
   if (placement) {
+    identify(errors, errors.length, placementCode(block.type), block);
     errors.push(placement);
     return null;
   }
+  const previousErrors = errors.length;
   const stmt = blockToStmtCore(block, eventType, generator, errors, inSequence, inIf, inContinuousBody);
+  for (let i = previousErrors; i < errors.length; i++) identify(errors, i, `statement:${block.type}`, block);
   // Record the source block so the 3D preview can trace / edit it (not used by normal codegen).
   if (stmt) stmt.src = { blockId: block.id };
   return stmt;

@@ -113,6 +113,16 @@ static class CoreHostCheck
             Expect(palette.Ok && palette.Json == read("palette.expected.json").TrimEnd('\n'), "palette like Node (" + host.LastCallMilliseconds.ToString("0") + " ms)" + (palette.Ok ? "" : ": " + palette.Error));
             var shapes = host.Shapes("[\"jcreatepp_add_position\",\"math_number\",\"no_such_block\"]");
             Expect(shapes.Ok && shapes.Json == read("shapes.expected.json").TrimEnd('\n'), "shapes like Node" + (shapes.Ok ? "" : ": " + shapes.Error));
+
+            const string misplaced = "{\"blocks\":{\"languageVersion\":0,\"blocks\":[{\"type\":\"jcreatepp_on_interact\",\"inputs\":{\"DO\":{\"block\":{\"id\":\"spin-assist\",\"type\":\"jcreatepp_continuous_rotation\",\"fields\":{\"AXIS\":\"Y\"},\"inputs\":{\"SPEED\":{\"shadow\":{\"type\":\"math_number\",\"fields\":{\"NUM\":90}}}}}}}}]}}";
+            var beforeRepair = host.Convert(misplaced);
+            var repair = host.RepairMotion(misplaced, "spin-assist", "toggle");
+            var afterRepair = repair.Ok ? host.Convert(repair.Json) : null;
+            Expect(beforeRepair.Errors.Count == 1 && beforeRepair.MotionSuggestions.Count == 1 &&
+                beforeRepair.MotionSuggestions[0].Id == "spin-assist" && afterRepair != null &&
+                afterRepair.Errors.Count == 0 && afterRepair.Code.Contains("$.onUpdate") &&
+                afterRepair.MotionSuggestions.Count == 0 && repair.Json.Contains("spin-assist"),
+                "motion assist round trip through C# and Jint" + (repair.Ok ? "" : ": " + repair.Error));
         }
 
         // 6. Blockly throwing inside: the host stops; a new host works.

@@ -20,6 +20,8 @@ import { workspaceToProgram } from './generators/jcreatepp';
 import { programToJS } from './codegen';
 import { collectUnityRequirements, formatUnityRequirements } from './unityRequirements';
 import { describeScriptSize, scriptByteLength } from './unitySetup';
+import { inspectMotion, prepareMotionRepair, type MotionIssue } from './blocks/motionRepair';
+import { applyMotionRepair, MOTION_REPAIR_EVENT } from './blocks/applyMotionRepair';
 import { validateWorkspace } from './validator';
 import { save, load, saveToFile, loadFromFile } from './serialization';
 import { toolbox } from './toolbox';
@@ -345,6 +347,96 @@ function clearOutputPane() {
   updatePreview();
 }
 
+
+const motionAssist = document.getElementById('motionAssist')!;
+let motionNotice = '';
+let motionSnapshot = '';
+let motionInspection: ReturnType<typeof inspectMotion>;
+
+function motionIssueRow(issue: MotionIssue): HTMLElement {
+  const row = document.createElement('div');
+  const message = document.createElement('p');
+  message.textContent = issue.reason;
+  const show = document.createElement('button');
+  show.textContent = '関連ブロックを見る';
+  show.addEventListener('click', () => ws.centerOnBlock(issue.id));
+  row.append(message, show);
+  return row;
+}
+
+function drawMotionAssist() {
+  const snapshot = JSON.stringify(Blockly.serialization.workspaces.save(ws));
+  if (motionSnapshot !== snapshot) {
+    motionInspection = inspectMotion(ws);
+    motionSnapshot = snapshot;
+  }
+  const { suggestions, issues } = motionInspection;
+  motionAssist.replaceChildren();
+  motionAssist.hidden = !suggestions.length && !issues.length && !motionNotice;
+  if (motionNotice) {
+    const status = document.createElement('p');
+    status.setAttribute('role', 'status');
+    status.textContent = motionNotice;
+    motionAssist.append(status);
+  }
+  if (!suggestions.length && !issues.length) return;
+
+  const title = document.createElement('strong');
+  title.textContent = 'クリックした後も動かし続けますか？';
+  const hint = document.createElement('p');
+  hint.textContent = 'このクリックで始める動きを、元の順番で毎フレームの末尾にまとめます。条件の判定やほかの動作はクリック時に行います。';
+  hint.hidden = suggestions.length === 0;
+  motionAssist.append(title, hint);
+  for (const suggestion of suggestions) {
+    const row = document.createElement('div');
+    row.className = 'motionChoice';
+    const label = document.createElement('strong');
+    label.textContent = suggestion.label;
+    row.append(label);
+    const show = document.createElement('button');
+    show.textContent = 'ブロックを見る';
+    show.addEventListener('click', () => ws.centerOnBlock(suggestion.id));
+    for (const [mode, caption] of [['start', 'クリックで開始（おすすめ）'], ['toggle', 'クリックで開始・停止']] as const) {
+      const issue = suggestion[mode];
+      if (issue) {
+        if (mode === 'start' || !suggestion.start || suggestion.start.reason !== issue.reason || suggestion.start.id !== issue.id)
+          row.append(motionIssueRow(issue));
+        continue;
+      }
+      const button = document.createElement('button');
+      button.textContent = caption;
+      button.addEventListener('click', () => {
+        if (JSON.stringify(Blockly.serialization.workspaces.save(ws)) !== snapshot) {
+          motionNotice = 'ブロックが変わったため、提案を更新しました。';
+        } else {
+          const repaired = prepareMotionRepair(ws, suggestion.id, mode);
+          if (!repaired.ok) motionNotice = repaired.error;
+          else {
+            try {
+              applyMotionRepair(ws, repaired.before, repaired.after);
+              motionNotice = mode === 'start'
+                ? 'クリックで動作をオンにし、オンの間は毎フレーム動くように組み替えました。'
+                : 'クリックで動作をオン・オフに切り替え、オンの間は毎フレーム動くように組み替えました。';
+            } catch {
+              motionNotice = '組み替えを適用できませんでした。';
+            }
+          }
+        }
+        drawMotionAssist();
+      });
+      row.append(button);
+    }
+    row.append(show);
+    motionAssist.append(row);
+  }
+  if (issues.length && suggestions.length) {
+    const remaining = document.createElement('p');
+    remaining.textContent = '適用後も確認が必要な動きがあります。';
+    motionAssist.append(remaining);
+  }
+  for (const issue of issues) motionAssist.append(motionIssueRow(issue));
+}
+
 const generateCode = () => {
   // 再入防止
   if (isGenerating) return;
@@ -352,6 +444,7 @@ const generateCode = () => {
 
   try {
     // ワークスペースが空の場合は即座にクリアして返す
+    drawMotionAssist();
     const topBlocks = ws.getTopBlocks(false);
     if (topBlocks.length === 0) {
       clearOutputPane();
@@ -521,6 +614,7 @@ if (ws) {
   // ワークスペース変更時: 自動保存 + リアルタイム警告 + コード生成
   ws.addChangeListener((e: Blockly.Events.Abstract) => {
     if (e.isUiEvent) return;
+    if (e.type !== MOTION_REPAIR_EVENT || !e.recordUndo) motionNotice = '';
     try {
       save(ws);
     } catch (err) {

@@ -135,6 +135,7 @@ namespace Jcreatepp.Editor.Preview
                 blockStale = "";
                 Restart();
             }
+            if (blockStale != "") SetPlaying(false);
             if (repaint != null) repaint();
         }
 
@@ -309,8 +310,9 @@ namespace Jcreatepp.Editor.Preview
             if (repaint != null) repaint();
         }
 
-        public void Draw(float width, bool embedded, bool expanded = false)
+        public void Draw(float width, bool embedded, bool expanded = false, bool pending = false)
         {
+            var previewBlocked = embedded && (pending || blockStale != "");
             if (!embedded)
             {
                 EditorGUI.BeginChangeCheck();
@@ -320,8 +322,8 @@ namespace Jcreatepp.Editor.Preview
             else
             {
                 EditorGUILayout.LabelField("ブロックのプレビュー", EditorStyles.boldLabel);
-                if (blockStale != "")
-                    EditorGUILayout.HelpBox("最後に変換できたブロックを表示しています。 " + blockStale, MessageType.Warning);
+                if (previewBlocked)
+                    EditorGUILayout.HelpBox(pending ? "ブロックを確認しています。確認後に動きを試せます。" : blockStale, MessageType.Info);
             }
 
             if (Source() == null)
@@ -331,13 +333,16 @@ namespace Jcreatepp.Editor.Preview
             }
 
             // ② 再生
-            EditorGUILayout.Space();
-            EditorGUILayout.LabelField("再生", EditorStyles.boldLabel);
-            Toolbar(width);
-            if (embedded)
+            if (!previewBlocked)
             {
-                EditorGUILayout.LabelField("イベントを起こして試す", EditorStyles.boldLabel);
-                Events();
+                EditorGUILayout.Space();
+                EditorGUILayout.LabelField("再生", EditorStyles.boldLabel);
+                Toolbar(width);
+                if (embedded)
+                {
+                    EditorGUILayout.LabelField("イベントを起こして試す", EditorStyles.boldLabel);
+                    Events();
+                }
             }
             var viewportHeight = expanded ? 300f : 200f;
             var rect = GUILayoutUtility.GetRect(180f, 10000f, embedded ? viewportHeight : 220f, embedded ? viewportHeight : 320f);
@@ -444,7 +449,10 @@ namespace Jcreatepp.Editor.Preview
                 for (var j = i; j < Math.Min(i + 2, buttons.Count); j++)
                 {
                     var name = buttons[j];
-                    if (GUILayout.Button(new GUIContent(EventLabels[name], EventTips[name]))) Fire(name, "", "");
+                    var clickAndPlay = name == "interact" && !playing;
+                    var label = clickAndPlay ? "クリックして再生" : EventLabels[name];
+                    var tip = clickAndPlay ? "クリックを再現して、毎フレームの動きも再生します。" : EventTips[name];
+                    if (GUILayout.Button(new GUIContent(label, tip))) TryPreviewEvent(name);
                 }
                 EditorGUILayout.EndHorizontal();
             }
@@ -456,6 +464,13 @@ namespace Jcreatepp.Editor.Preview
                 var receiveLabel = receiveName == "open" ? "open の受信を試す" : "入力したメッセージの受信を試す";
                 if (GUILayout.Button(new GUIContent(receiveLabel, "このメッセージを受け取ったことにします（$.onReceive）"))) Fire("receive", receiveName, receiveValue);
             }
+        }
+
+        void TryPreviewEvent(string name)
+        {
+            var start = name == "interact" && !playing;
+            Fire(name, "", "");
+            if (start && host != null && !host.IsStopped && problem == "") SetPlaying(true);
         }
 
         void TransformSection()

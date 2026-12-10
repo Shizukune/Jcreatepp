@@ -1,3 +1,4 @@
+import { inspectMotion, prepareMotionRepair, type MotionMode, type MotionSuggestion, type MotionIssue } from '../blocks/motionRepair';
 /**
  * Entry point of the Unity editor's block core (unity/Jcreatepp/Editor/Core). Bundled on its own by
  * webpack.unity.config.js into one script exposing the global `JcreateppCore`, which Unity runs in
@@ -63,6 +64,8 @@ export type ConvertResult = {
   /** true after Blockly threw inside: this engine must be replaced. */
   broken: boolean;
   errors: string[];
+  motionSuggestions: MotionSuggestion[];
+  motionIssues: MotionIssue[];
   warnings: CoreWarning[];
   /** '' when there are conversion errors. */
   code: string;
@@ -93,7 +96,7 @@ function register(): void {
 }
 
 function emptyConvert(error: string, broken = false): ConvertResult {
-  return { ok: false, error, broken, errors: [], warnings: [], code: '', setupJson: '', size: { bytes: 0, text: '', overLimit: false }, variables: [] };
+  return { ok: false, error, broken, errors: [], motionSuggestions: [], motionIssues: [], warnings: [], code: '', setupJson: '', size: { bytes: 0, text: '', overLimit: false }, variables: [] };
 }
 
 const message = (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
@@ -214,6 +217,7 @@ export function convert(json: string): ConvertResult {
           eventMessage: ev?.type === 'jcreatepp_on_receive' ? String(ev.getFieldValue('MESSAGE') ?? '') : '',
         });
       }
+      const motion = errors.length ? inspectMotion(ws) : { suggestions: [], issues: [] };
       const code = errors.length === 0 ? programToJS(program) : '';
       const bytes = code ? scriptByteLength(code) : 0;
       const size = describeScriptSize(bytes);
@@ -222,6 +226,8 @@ export function convert(json: string): ConvertResult {
         error: '',
         broken: false,
         errors: [...errors],
+        motionSuggestions: motion.suggestions,
+        motionIssues: motion.issues,
         warnings,
         code,
         setupJson: code ? JSON.stringify(buildUnitySetup(program, code)) : '',
@@ -311,4 +317,17 @@ export function shapes(typesJson: string): EditorResult {
     (ws) => ({ ok: true, error: '', broken: false, json: JSON.stringify(shapesOn(ws, types as unknown[])) }),
     (reason) => ({ ok: false, error: reason, broken: true, json: '' }),
   );
+}
+
+/** Plans the same visible workspace change as the Web editor. */
+export function repairMotion(json: string, id: string, mode: MotionMode): EditorResult {
+  register();
+  const checked = checkState(json);
+  if ('error' in checked) return { ok: false, error: checked.error, broken: false, json: '' };
+  return withWorkspace<EditorResult>(checked.state, ws => {
+    const repair = prepareMotionRepair(ws, id, mode);
+    return repair.ok
+      ? { ok: true, error: '', broken: false, json: JSON.stringify(repair.after) }
+      : { ok: false, error: repair.error, broken: false, json: '' };
+  }, error => ({ ok: false, error, broken: true, json: '' }));
 }

@@ -28,6 +28,8 @@ namespace Jcreatepp.Editor.Blocks
         const double ConvertDelay = 0.3;
         const string SaveFolder = "Assets/Jcreatepp Scripts";
         bool quickStart;
+        string introMoveId = "";
+        bool motionCardVisible;
         const string PartsCallback = "jppOpenParts";
 
         static readonly Color CanvasColour = new Color(0.17f, 0.17f, 0.18f);
@@ -453,6 +455,7 @@ namespace Jcreatepp.Editor.Blocks
         void ScheduleConvert()
         {
             convertPending = true;
+            if (preview != null) preview.Pause();
             convertAt = EditorApplication.timeSinceStartup + ConvertDelay;
         }
 
@@ -493,10 +496,12 @@ namespace Jcreatepp.Editor.Blocks
             if (result == null || preview == null) return;
             var code = result.Ok ? result.Code : "";
             string reason;
-            if (!result.Ok) reason = result.Error;
-            else if (result.Errors.Count > 0) reason = "ブロックにまちがいがあるので、新しいコードを作れません。";
-            else if (code == "") reason = "コードを作れるブロックがありません。";
-            else reason = "「ブロックを変えたら、開いているプレビューもやり直す」がオフです。";
+            if (!result.Ok) reason = "ブロックを確認してから、動きを試してください。 " + result.Error;
+            else if (result.Errors.Count > 0) reason = HasMotionSuggestions()
+                ? "組み方の提案や関連ブロックを確認してください。組み替えた動きをここで試せます。"
+                : "「変換できないところ」のブロックを確認してから、動きを試してください。";
+            else if (code == "") reason = "イベントに動作ブロックをつないでから、動きを試してください。";
+            else reason = "「最新の動きを試す」を押すと、編集後の動きを確認できます。";
             preview.SyncBlockCode(code, autoPreview, reason);
         }
 
@@ -524,6 +529,7 @@ namespace Jcreatepp.Editor.Blocks
         void Replace(string json, string path, string saved)
         {
             quickStart = false;
+            introMoveId = "";
             Undo.ClearUndo(state);
             state.Json = json;
             assetPath = path;
@@ -1270,6 +1276,7 @@ namespace Jcreatepp.Editor.Blocks
                     "左のパレットからブロックをドラッグして、ここに置きます。\nまず「イベント」の「開始時」などを置いて、その中に動作のブロックをつなげます。", hint);
             }
             DrawLayout(canvasLayout, pan, dragging == null, true);
+            motionCardVisible = dragging == null && DrawMotionCard(local);
 
             if (dragging != null && target != null && e.type == EventType.Repaint) DrawTarget(target);
 
@@ -1695,7 +1702,7 @@ namespace Jcreatepp.Editor.Blocks
             var add = GUILayout.Button("この組み方を追加");
             EditorGUILayout.EndVertical();
             if (!add) return;
-            AddTemplate(kind);
+            if (AddTemplate(kind) == null) GUIUtility.ExitGUI();
             Commit("テンプレート「" + title + "」を追加");
             GUIUtility.ExitGUI();
         }
@@ -1743,8 +1750,39 @@ namespace Jcreatepp.Editor.Blocks
             else body.Block.Last.Next = action;
         }
 
+        BlockNode AddInteractTemplate(bool placeholder, bool reveal)
+        {
+            BlockNode existing = null;
+            foreach (var top in ws.Tops)
+            {
+                if (top.Type != "jcreatepp_on_interact") continue;
+                var disabled = top.Extra.Array("disabledReasons");
+                if (existing != null || !top.Extra.Bool("enabled", true) || (disabled != null && disabled.Count > 0))
+                {
+                    notice = "インタラクト時を1つにし、有効にしてから、この動きを追加してください。";
+                    Reveal(top.Id);
+                    return null;
+                }
+                existing = top;
+            }
+
+            var target = existing ?? TemplateEvent("jcreatepp_on_interact");
+            var slot = target.Slot("DO");
+            var action = slot == null ? null : slot.Shown;
+            if (placeholder && action == null && !target.Extra.Has("data"))
+                target.Extra["data"] = "jcreatepp.template.action";
+            else if (placeholder && action != null)
+                notice = "インタラクト時の最後のブロックの下に、追加したい動作をつないでください。";
+            ws.Relink();
+            LoadMissingShapes(ws);
+            canvasLayout = layout.Layout(ws.Tops);
+            if (reveal) Reveal(action == null ? target.Id : action.Last.Id);
+            return target;
+        }
+
         BlockNode AddTemplate(TemplateKind kind, bool reveal = true)
         {
+            if (kind == TemplateKind.Interact) return AddInteractTemplate(true, reveal);
             BlockNode target;
             if (kind == TemplateKind.Receive)
             {
@@ -1774,8 +1812,6 @@ namespace Jcreatepp.Editor.Blocks
                 {
                     target = TemplateBlock(kind == TemplateKind.Sequence ? "jcreatepp_sequence" : "jcreatepp_if");
                     AppendTemplateAction(interact, target);
-                    if (kind == TemplateKind.Interact)
-                        target.SlotOrNew("CONDITION").Block = TemplateBlock("jcreatepp_bool_literal", "VALUE", "true");
                     if (kind == TemplateKind.Cooldown)
                     {
                         var name = UnusedTemplateName("COOLDOWN_NAME", "再使用");
@@ -1846,7 +1882,7 @@ namespace Jcreatepp.Editor.Blocks
             {
                 ws = new BlockWorkspace();
                 pan = Vector2.zero;
-                var target = AddTemplate(kind, false);
+                var target = kind == TemplateKind.Interact ? AddInteractTemplate(!ready, false) : AddTemplate(kind, false);
                 if (ready) FillReady(target, kind);
                 examples[key] = ws;
             }
@@ -1924,17 +1960,18 @@ namespace Jcreatepp.Editor.Blocks
             var add = GUILayout.Button(startQuickly ? "この動きを使う" : "この動きを追加");
             EditorGUILayout.EndVertical();
             if (!add) return;
-            var target = AddTemplate(kind, false);
+            var target = kind == TemplateKind.Interact ? AddInteractTemplate(false, false) : AddTemplate(kind, false);
+            if (target == null) GUIUtility.ExitGUI();
             FillReady(target, kind);
             canvasLayout = layout.Layout(ws.Tops);
-            Reveal(target.Id);
+            Reveal(kind == TemplateKind.Interact ? target.Slot("DO").Block.Last.Id : target.Id);
             Commit("テンプレート「" + title + "」を追加");
             if (startQuickly && ConvertedNow() && result.Ok && result.Code != "")
             {
                 quickStart = true;
                 CloseExamplePreview();
                 OpenEditingPreview();
-                notice = "右の「クリックを試す」を押すと箱が上がります。動きを確認したら、オブジェクトに設定できます。";
+                introMoveId = target.Slot("DO").Block.Last.Id;
             }
             if (kind == TemplateKind.Send)
                 notice = "送信ブロックを選び、右の「送信先」で相手を選びます。受信側でも同じメッセージ名を使います。";
@@ -2078,12 +2115,149 @@ namespace Jcreatepp.Editor.Blocks
             inlinePreview = null;
         }
 
+        bool HasMotionSuggestions()
+        {
+            return result != null && !convertPending && resultJson == state.Json &&
+                (result.MotionSuggestions.Count > 0 || result.MotionIssues.Count > 0);
+        }
+
+        void DrawMotionIssue(CoreHost.MotionIssue issue)
+        {
+            EditorGUILayout.BeginHorizontal();
+            EditorGUILayout.HelpBox(issue.Reason, MessageType.Info);
+            if (GUILayout.Button("見る", EditorStyles.miniButton, GUILayout.Width(42))) Reveal(issue.Id);
+            EditorGUILayout.EndHorizontal();
+        }
+
+        void DrawMotionSuggestions()
+        {
+            if (!HasMotionSuggestions()) return;
+            if (motionCardVisible && result.MotionIssues.Count == 0) return;
+            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            EditorGUILayout.LabelField("クリックした後も動かし続けますか？", EditorStyles.boldLabel);
+            foreach (var suggestion in result.MotionSuggestions)
+            {
+                if (motionCardVisible) continue;
+                EditorGUILayout.LabelField(suggestion.Label, EditorStyles.wordWrappedLabel);
+                EditorGUILayout.HelpBox("このクリックで始める動きを、元の順番で毎フレームの末尾にまとめます。条件の判定やほかの動作はクリック時に行います。", MessageType.Info);
+                if (suggestion.Start != null) DrawMotionIssue(suggestion.Start);
+                else if (GUILayout.Button("クリックで開始（おすすめ）", GUILayout.Height(25)))
+                {
+                    ApplyMotionSuggestion(suggestion.Id, false);
+                    GUIUtility.ExitGUI();
+                }
+                if (suggestion.Toggle != null)
+                {
+                    if (suggestion.Start == null || suggestion.Start.Reason != suggestion.Toggle.Reason || suggestion.Start.Id != suggestion.Toggle.Id)
+                        DrawMotionIssue(suggestion.Toggle);
+                }
+                else if (GUILayout.Button("クリックで開始・停止"))
+                {
+                    ApplyMotionSuggestion(suggestion.Id, true);
+                    GUIUtility.ExitGUI();
+                }
+            }
+            if (result.MotionIssues.Count > 0 && result.MotionSuggestions.Count > 0)
+                EditorGUILayout.LabelField("適用後も確認が必要な動きがあります。", EditorStyles.wordWrappedLabel);
+            foreach (var issue in result.MotionIssues) DrawMotionIssue(issue);
+            EditorGUILayout.EndVertical();
+        }
+
+        bool DrawMotionCard(Rect canvas)
+        {
+            if (!HasMotionSuggestions() || result.MotionSuggestions.Count != 1) return false;
+            var suggestion = result.MotionSuggestions[0];
+            if (suggestion.Start != null || suggestion.Toggle != null) return false;
+            var node = ws.Find(suggestion.Id);
+            BlockBox anchor;
+            if (node == null || !canvasLayout.ByNode.TryGetValue(node, out anchor)) return false;
+            var box = anchor.Box;
+            var x = box.X + pan.x;
+            var y = box.Y + pan.y;
+            if (x + box.W < 0 || x > canvas.width || y + box.H < 0 || y > canvas.height) return false;
+
+            const float width = 312, height = 116, gap = 10;
+            var alignedX = Mathf.Clamp(x, gap, Math.Max(gap, canvas.width - width - gap));
+            var alignedY = Mathf.Clamp(y, gap, Math.Max(gap, canvas.height - height - gap));
+            var nearby = new[]
+            {
+                new Rect(x + box.W + gap, alignedY, width, height),
+                new Rect(x - width - gap, alignedY, width, height),
+                new Rect(alignedX, y + box.H + gap, width, height),
+                new Rect(alignedX, y - height - gap, width, height)
+            };
+            var card = new Rect();
+            foreach (var option in nearby)
+            {
+                if (!CanPlaceMotionCard(option, canvas)) continue;
+                card = option;
+                break;
+            }
+            if (card.width == 0) return false;
+            var cardX = card.x;
+            var cardY = card.y;
+            EditorGUI.DrawRect(card, CanvasColour);
+            Outline(card, SelectColour, 1, 3);
+            GUI.Label(new Rect(cardX + 10, cardY + 7, width - 20, 20), "クリックした後も動かし続けますか？", EditorStyles.boldLabel);
+            GUI.Label(new Rect(cardX + 10, cardY + 31, width - 20, 20), "続く動きを毎フレームにまとめます。", EditorStyles.miniLabel);
+            var start = GUI.Button(new Rect(cardX + 10, cardY + 56, width - 20, 23), "クリックで開始（おすすめ）");
+            var toggle = GUI.Button(new Rect(cardX + 10, cardY + 83, width - 20, 23), "クリックで開始・停止");
+            if (start || toggle)
+            {
+                ApplyMotionSuggestion(suggestion.Id, toggle);
+                GUIUtility.ExitGUI();
+            }
+            var e = Event.current;
+            if ((e.type == EventType.MouseDown || e.type == EventType.ScrollWheel) && card.Contains(e.mousePosition)) e.Use();
+            return true;
+        }
+
+        bool CanPlaceMotionCard(Rect card, Rect canvas)
+        {
+            if (card.x < 0 || card.y < 0 || card.x + card.width > canvas.width ||
+                card.y + card.height > canvas.height) return false;
+            foreach (var block in canvasLayout.Blocks)
+            {
+                var bounds = ToRect(block.Box, pan);
+                if (card.x < bounds.x + bounds.width && card.x + card.width > bounds.x &&
+                    card.y < bounds.y + bounds.height && card.y + card.height > bounds.y) return false;
+            }
+            return true;
+        }
+
+        void ApplyMotionSuggestion(string blockId, bool toggle)
+        {
+            if (dragging != null || resultJson != state.Json || !EnsureCore()) return;
+            var repaired = core.RepairMotion(resultJson, blockId, toggle ? "toggle" : "start");
+            if (!repaired.Ok)
+            {
+                notice = repaired.Error;
+                Repaint();
+                return;
+            }
+            BlockWorkspace next;
+            try { next = BlockWorkspace.FromJson(repaired.Json); }
+            catch (FormatException)
+            {
+                notice = "組み替えたブロックを読み込めませんでした。";
+                return;
+            }
+            LoadMissingShapes(next);
+            ws = next;
+            Commit("継続動作の組み方を変更");
+            notice = toggle
+                ? "クリックで動作をオン・オフに切り替え、オンの間は毎フレーム動くように組み替えました。"
+                : "クリックで動作をオンにし、オンの間は毎フレーム動くように組み替えました。";
+            Reveal(blockId);
+        }
+
         void DrawResults()
         {
             GUILayout.BeginArea(resultRect, EditorStyles.helpBox);
             if (examplePreview != null)
             {
-                if (GUILayout.Button("編集中の動きに戻る", EditorStyles.miniButton))
+                var backLabel = HasMotionSuggestions() ? "編集中の動きに戻って組み方の提案を見る" : "編集中の動きに戻る";
+                if (GUILayout.Button(backLabel, EditorStyles.miniButton))
                 {
                     CloseExamplePreview();
                     GUIUtility.ExitGUI();
@@ -2105,6 +2279,11 @@ namespace Jcreatepp.Editor.Blocks
             EditorGUILayout.BeginVertical(GUILayout.Width(resultRect.width - 30));
             if (problem != "") EditorGUILayout.HelpBox(problem, MessageType.Error);
             if (notice != "") EditorGUILayout.HelpBox(notice, MessageType.None);
+            var introMove = introMoveId == "" ? null : ws.Find(introMoveId);
+            if (introMove != null && introMove.Parent != null && introMove.Parent.Type == "jcreatepp_on_interact")
+                EditorGUILayout.HelpBox("右の「クリックして再生」で箱が上がります。確認したらオブジェクトに設定できます。", MessageType.None);
+
+            DrawMotionSuggestions();
 
             EditorGUILayout.LabelField("① 動きを付けるオブジェクト", EditorStyles.boldLabel);
             var proposedTarget = (GameObject)EditorGUILayout.ObjectField(editingTarget, typeof(GameObject), true);
@@ -2278,7 +2457,7 @@ namespace Jcreatepp.Editor.Blocks
                 GUIUtility.ExitGUI();
             }
             DrawPreviewSizeButton();
-            preview.Draw(resultRect.width - 22f, true, expandPreview);
+            preview.Draw(resultRect.width - 22f, true, expandPreview, convertPending);
             EditorGUILayout.Space();
         }
 

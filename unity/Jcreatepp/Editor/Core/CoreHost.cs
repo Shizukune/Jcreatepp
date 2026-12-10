@@ -50,6 +50,20 @@ namespace Jcreatepp.Editor.Core
             public string StateKey;
         }
 
+        public sealed class MotionIssue
+        {
+            public string Id;
+            public string Reason;
+        }
+
+        public sealed class MotionSuggestion
+        {
+            public string Id;
+            public string Label;
+            public MotionIssue Start;
+            public MotionIssue Toggle;
+        }
+
         public sealed class ConvertResult
         {
             /// <summary>False when the file was refused (Error says why); nothing else is filled then.</summary>
@@ -57,6 +71,8 @@ namespace Jcreatepp.Editor.Core
             public string Error = "";
             public readonly List<string> Errors = new List<string>();
             public readonly List<Warning> Warnings = new List<Warning>();
+            public readonly List<MotionSuggestion> MotionSuggestions = new List<MotionSuggestion>();
+            public readonly List<MotionIssue> MotionIssues = new List<MotionIssue>();
             /// <summary>The generated Cluster Script; "" when there are conversion errors.</summary>
             public string Code = "";
             /// <summary>What the item needs (src/unitySetup.ts, as JSON); "" when there is no code.</summary>
@@ -142,7 +158,7 @@ namespace Jcreatepp.Editor.Core
         readonly CallTimeLimit timeLimit = new CallTimeLimit();
         Engine engine;
         JsValue versionFn, convertFn, partsFn, addPartFn;
-        JsValue paletteFn, shapesFn;
+        JsValue paletteFn, shapesFn, repairMotionFn;
         StackWorker worker;
 
         public bool IsStopped { get; private set; }
@@ -176,6 +192,7 @@ namespace Jcreatepp.Editor.Core
                 convertFn = core.Get("convert");
                 partsFn = core.Get("parts");
                 addPartFn = core.Get("addPart");
+                repairMotionFn = core.Get("repairMotion");
                 paletteFn = core.Get("palette");
                 shapesFn = core.Get("shapes");
             }
@@ -337,6 +354,17 @@ namespace Jcreatepp.Editor.Core
                     EventMessage = x.Get("eventMessage").AsString(),
                 });
             }
+            var suggestions = o.Get("motionSuggestions");
+            if (!suggestions.IsUndefined())
+                foreach (var suggestion in Items(suggestions))
+                {
+                    var item = suggestion.AsObject();
+                    r.MotionSuggestions.Add(new MotionSuggestion { Id = item.Get("id").AsString(), Label = item.Get("label").AsString(),
+                        Start = ReadMotionIssue(item.Get("start")), Toggle = ReadMotionIssue(item.Get("toggle")) });
+                }
+            var issues = o.Get("motionIssues");
+            if (!issues.IsUndefined())
+                foreach (var issue in Items(issues)) r.MotionIssues.Add(ReadMotionIssue(issue));
             var size = o.Get("size").AsObject();
             r.SizeBytes = (int)size.Get("bytes").AsNumber();
             r.SizeText = size.Get("text").AsString();
@@ -393,6 +421,24 @@ namespace Jcreatepp.Editor.Core
         /// Adds a part like the Web parts tab. <paramref name="valuesJson"/> is a JSON object of parameter
         /// values ("" = defaults; numbers outside the range are clamped like the form).
         /// </summary>
+        static MotionIssue ReadMotionIssue(JsValue value)
+        {
+            if (value.IsUndefined() || value.IsNull()) return null;
+            var item = value.AsObject();
+            return new MotionIssue { Id = item.Get("id").AsString(), Reason = item.Get("reason").AsString() };
+        }
+
+        public AddPartResult RepairMotion(string json, string blockId, string mode)
+        {
+            if (repairMotionFn == null || repairMotionFn.IsUndefined())
+                return new AddPartResult { Ok = false, Error = "Jcreate++ のコアを更新してください。" };
+            var value = Call(repairMotionFn, json, blockId, mode);
+            if (value == null) return new AddPartResult { Ok = false, Error = StopReason };
+            var o = value.AsObject();
+            if (StopIfBroken(o)) return new AddPartResult { Ok = false, Error = StopReason };
+            return new AddPartResult { Ok = o.Get("ok").AsBoolean(), Error = o.Get("error").AsString(), Json = o.Get("json").AsString() };
+        }
+
         public AddPartResult AddPart(string json, string partId, string valuesJson)
         {
             var value = Call(addPartFn, json ?? "", partId ?? "", valuesJson ?? "");
@@ -465,7 +511,7 @@ namespace Jcreatepp.Editor.Core
         {
             IsStopped = true;
             if (StopReason == null) StopReason = "ブロック処理は終了しています。";
-            versionFn = convertFn = partsFn = addPartFn = paletteFn = shapesFn = null;
+            versionFn = convertFn = partsFn = addPartFn = paletteFn = shapesFn = repairMotionFn = null;
             if (engine != null)
             {
                 engine.Dispose();

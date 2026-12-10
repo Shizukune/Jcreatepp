@@ -8,11 +8,42 @@ using UnityEngine;
 // Runs against Unity stubs; generated JSON is then converted by the actual block core in Node.
 class BeginnerTemplatesCheck
 {
-    static void Main(string[] args)
+    static int Main(string[] args)
+    {
+        try { Check(args); return 0; }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine((e.InnerException ?? e).Message);
+            return 1;
+        }
+    }
+
+    static void Check(string[] args)
     {
         Directory.CreateDirectory(args[0]);
         var type = typeof(BlockEditorWindow);
         var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var cardWindow = new BlockEditorWindow();
+        var cardLayout = new LayoutResult();
+        cardLayout.Blocks.Add(new BlockBox { Box = new Box(320, 100, 100, 60) });
+        type.GetField("canvasLayout", flags).SetValue(cardWindow, cardLayout);
+        type.GetField("pan", flags).SetValue(cardWindow, Vector2.zero);
+        var canPlace = type.GetMethod("CanPlaceMotionCard", flags);
+        var canvas = new Rect(0, 0, 900, 600);
+        if ((bool)canPlace.Invoke(cardWindow, new object[] { new Rect(300, 90, 312, 116), canvas }) ||
+            (bool)canPlace.Invoke(cardWindow, new object[] { new Rect(700, 90, 312, 116), canvas }) ||
+            !(bool)canPlace.Invoke(cardWindow, new object[] { new Rect(450, 90, 312, 116), canvas }))
+            throw new Exception("motion card must fit the canvas and avoid all blocks");
+
+        var stalePreview = new Jcreatepp.Editor.Preview.PreviewPanel();
+        var previewType = stalePreview.GetType();
+        previewType.GetField("blockCode", flags).SetValue(stalePreview, "previous code");
+        previewType.GetField("playing", flags).SetValue(stalePreview, true);
+        stalePreview.SyncBlockCode("", true, "apply a suggestion");
+        if ((bool)previewType.GetField("playing", flags).GetValue(stalePreview) ||
+            (string)previewType.GetField("blockStale", flags).GetValue(stalePreview) != "apply a suggestion")
+            throw new Exception("stale preview must pause and keep recovery guidance");
+        Console.WriteLine("motion card placement and stale preview checked");
         var switching = new BlockEditorWindow();
         var oldTarget = new GameObject("A");
         var newTarget = new GameObject("B");
@@ -155,9 +186,31 @@ class BeginnerTemplatesCheck
             if (!ReferenceEquals(original, type.GetField("ws", flags).GetValue(window))) throw new Exception("preview changed workspace");
             var examples = (Dictionary<string, BlockWorkspace>)type.GetField("examples", flags).GetValue(window);
             File.WriteAllText(Path.Combine(args[0], name + "-preview.json"), examples[name].ToJson(false));
-            var target = type.GetMethod("AddTemplate", flags).Invoke(window, new object[] { kind, false });
+            var target = name == "Interact"
+                ? type.GetMethod("AddInteractTemplate", flags).Invoke(window, new object[] { false, false })
+                : type.GetMethod("AddTemplate", flags).Invoke(window, new object[] { kind, false });
             type.GetMethod("FillReady", flags).Invoke(window, new object[] { target, kind });
             File.WriteAllText(Path.Combine(args[0], name + "-insert.json"), original.ToJson(false));
+            if (name == "Interact")
+            {
+                var eventBlock = (BlockNode)target;
+                var first = eventBlock.Slot("DO").Block;
+                if (first.Type != "jcreatepp_add_position" || eventBlock.Extra.Has("data"))
+                    throw new Exception("ready Interact should contain a direct move");
+                eventBlock.Extra["data"] = "editor-metadata";
+                var reused = type.GetMethod("AddInteractTemplate", flags).Invoke(window, new object[] { false, false });
+                type.GetMethod("FillReady", flags).Invoke(window, new object[] { reused, kind });
+                if (!ReferenceEquals(reused, eventBlock) || original.Tops.Count != 1 ||
+                    !ReferenceEquals(eventBlock.Slot("DO").Block, first) || first.Next.Type != "jcreatepp_add_position" ||
+                    eventBlock.Extra.String("data", "") != "editor-metadata")
+                    throw new Exception("adding Interact should append and preserve the existing event");
+                type.GetMethod("EnsureExample", flags).Invoke(window, new object[] { "empty-interact", kind, false });
+                var empty = examples["empty-interact"].Tops[0];
+                var emptySlot = empty.Slot("DO");
+                if ((emptySlot != null && emptySlot.Shown != null) || empty.Extra.String("data", "") != "jcreatepp.template.action")
+                    throw new Exception("the empty Interact template should mark the event's empty action slot");
+                File.WriteAllText(Path.Combine(args[0], "Interact-empty.json"), examples["empty-interact"].ToJson(false));
+            }
         }
         Console.WriteLine("beginner templates: C# preview isolation and 14 workspaces checked");
     }
