@@ -96,6 +96,7 @@ namespace Jcreatepp.Editor.Blocks
         public readonly List<BlockBox> Blocks = new List<BlockBox>();
         public readonly List<FieldBox> Fields = new List<FieldBox>();
         public readonly List<SlotBox> Slots = new List<SlotBox>();
+        public readonly List<SlotBox> StatementMouths = new List<SlotBox>();
         public readonly List<Connection> Connections = new List<Connection>();
         public readonly Dictionary<BlockNode, BlockBox> ByNode = new Dictionary<BlockNode, BlockBox>();
         public Box Bounds;
@@ -484,6 +485,8 @@ namespace Jcreatepp.Editor.Blocks
                     {
                         Kind = ConnectionKind.Statement, Owner = b, Input = r.Input.Name, X = x + r.Column, Y = cy, Check = r.Input.Check, Occupant = stack,
                     });
+                    result.StatementMouths.Add(new SlotBox { Owner = b, Input = r.Input,
+                        Box = new Box(x + r.Column, cy, m.W - r.Column, r.H) });
                     if (stack != null) PlaceChain(result, stack, x + r.Column, cy, depth + 1);
                 }
                 else

@@ -320,14 +320,15 @@ export function shapes(typesJson: string): EditorResult {
 }
 
 /** Plans the same visible workspace change as the Web editor. */
-export function repairMotion(json: string, id: string, mode: MotionMode): EditorResult {
+export function repairMotion(json: string, id: string, mode: MotionMode, clickId?: string,
+  separateX?: number): EditorResult & { guardId?: string } {
   register();
   const checked = checkState(json);
   if ('error' in checked) return { ok: false, error: checked.error, broken: false, json: '' };
-  return withWorkspace<EditorResult>(checked.state, ws => {
-    const repair = prepareMotionRepair(ws, id, mode);
+  return withWorkspace<EditorResult & { guardId?: string }>(checked.state, ws => {
+    const repair = prepareMotionRepair(ws, id, mode, clickId, separateX);
     return repair.ok
-      ? { ok: true, error: '', broken: false, json: JSON.stringify(repair.after) }
+      ? { ok: true, error: '', broken: false, json: JSON.stringify(repair.after), guardId: repair.guardId }
       : { ok: false, error: repair.error, broken: false, json: '' };
   }, error => ({ ok: false, error, broken: true, json: '' }));
 }

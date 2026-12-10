@@ -20,7 +20,8 @@ import { workspaceToProgram } from './generators/jcreatepp';
 import { programToJS } from './codegen';
 import { collectUnityRequirements, formatUnityRequirements } from './unityRequirements';
 import { describeScriptSize, scriptByteLength } from './unitySetup';
-import { inspectMotion, prepareMotionRepair, type MotionIssue } from './blocks/motionRepair';
+import { CONTINUATION_TEMPLATE, inspectMotion, prepareMotionRepair, type MotionIssue } from './blocks/motionRepair';
+import { overlappedClickEvent } from './blocks/eventOverlap';
 import { applyMotionRepair, MOTION_REPAIR_EVENT } from './blocks/applyMotionRepair';
 import { validateWorkspace } from './validator';
 import { save, load, saveToFile, loadFromFile } from './serialization';
@@ -352,6 +353,19 @@ const motionAssist = document.getElementById('motionAssist')!;
 let motionNotice = '';
 let motionSnapshot = '';
 let motionInspection: ReturnType<typeof inspectMotion>;
+let overlap: { clickId: string; frameId: string; snapshot: string; start: ReturnType<typeof prepareMotionRepair>; toggle: ReturnType<typeof prepareMotionRepair> } | null = null;
+let dragFrame = '';
+let dropFrame = '';
+
+function inspectOverlap(clickId: string, frameId: string) {
+  const separateX = Math.max(...ws.getTopBlocks(false).filter(b => b.id !== frameId)
+    .map(b => b.getBoundingRectangle().right)) + 24;
+  return {
+    clickId, frameId, snapshot: JSON.stringify(Blockly.serialization.workspaces.save(ws)),
+    start: prepareMotionRepair(ws, frameId, 'start', clickId, separateX),
+    toggle: prepareMotionRepair(ws, frameId, 'toggle', clickId, separateX),
+  };
+}
 
 function motionIssueRow(issue: MotionIssue): HTMLElement {
   const row = document.createElement('div');
@@ -372,7 +386,38 @@ function drawMotionAssist() {
   }
   const { suggestions, issues } = motionInspection;
   motionAssist.replaceChildren();
-  motionAssist.hidden = !suggestions.length && !issues.length && !motionNotice;
+  const emptyGuard = ws.getAllBlocks(false).find(b => b.isEnabled() && b.data === CONTINUATION_TEMPLATE && !b.getInputTargetBlock('DO'));
+  motionAssist.hidden = !suggestions.length && !issues.length && !motionNotice && !overlap && !emptyGuard;
+  if (overlap) {
+    const candidate = overlap;
+    const heading = document.createElement('strong');
+    heading.textContent = 'クリックした後も、この動きを続けますか？';
+    const hint = document.createElement('p');
+    hint.textContent = '重ねただけでは、毎フレームの処理はクリックと関係なく動きます。クリックで動き始める形に組み替えられます。';
+    motionAssist.append(heading, hint);
+    for (const mode of ['start', 'toggle'] as const) {
+      const plan = candidate[mode];
+      if (!plan.ok) {
+        if (mode === 'start' || candidate.start.ok || candidate.start.error !== plan.error)
+          motionAssist.append(motionIssueRow({ id: candidate.frameId, reason: plan.error }));
+        continue;
+      }
+      const button = document.createElement('button');
+      button.textContent = mode === 'start' ? 'クリックで開始（おすすめ）' : 'クリックで開始・停止';
+      button.addEventListener('click', () => {
+        overlap = null;
+        try {
+          applyMotionRepair(ws, plan.before, plan.after);
+          if (plan.guardId) ws.centerOnBlock(plan.guardId);
+        } catch {
+          motionNotice = 'ブロックが変わったため、もう一度重ねて提案を表示してください。';
+        }
+        drawMotionAssist();
+      });
+      motionAssist.append(button);
+    }
+  }
+  if (emptyGuard) motionAssist.append(motionIssueRow({ id: emptyGuard.id, reason: 'もしフラグがオンなら、の中に続けたい動作を置いてください。' }));
   if (motionNotice) {
     const status = document.createElement('p');
     status.setAttribute('role', 'status');
@@ -611,9 +656,37 @@ btnClear?.addEventListener('click', () => {
 if (ws) {
   load(ws);
 
+  ws.addChangeListener((e: Blockly.Events.Abstract) => {
+    if (e.type === Blockly.Events.BLOCK_DRAG) {
+      const drag = e as Blockly.Events.BlockDrag;
+      if (drag.isStart) {
+        overlap = null;
+        dropFrame = '';
+        dragFrame = drag.blockId ?? '';
+        drawMotionAssist();
+      } else {
+        dropFrame = drag.blockId === dragFrame ? dragFrame : '';
+        dragFrame = '';
+      }
+      return;
+    }
+    if (e.type !== Blockly.Events.BLOCK_MOVE) return;
+    const move = e as Blockly.Events.BlockMove;
+    if (!dropFrame || move.blockId !== dropFrame || !move.reason?.includes('drag')) return;
+    dropFrame = '';
+    if (move.newParentId || !move.newCoordinate) return;
+    const clickId = overlappedClickEvent(ws, move.blockId, move.newCoordinate);
+    if (clickId) overlap = inspectOverlap(clickId, move.blockId);
+  });
+
   // ワークスペース変更時: 自動保存 + リアルタイム警告 + コード生成
   ws.addChangeListener((e: Blockly.Events.Abstract) => {
     if (e.isUiEvent) return;
+    if (overlap && JSON.stringify(Blockly.serialization.workspaces.save(ws)) !== overlap.snapshot) {
+      const reasons = e.type === Blockly.Events.BLOCK_MOVE ? (e as Blockly.Events.BlockMove).reason : undefined;
+      overlap = reasons?.length && reasons.every(reason => reason === 'snap' || reason === 'bump')
+        ? inspectOverlap(overlap.clickId, overlap.frameId) : null;
+    }
     if (e.type !== MOTION_REPAIR_EVENT || !e.recordUndo) motionNotice = '';
     try {
       save(ws);

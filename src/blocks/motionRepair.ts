@@ -18,7 +18,7 @@ export type MotionSuggestion = {
 type MotionRun = Blockly.Block[];
 type Scan = { runs: MotionRun[]; issues: MotionIssue[] };
 type State = ReturnType<typeof Blockly.serialization.workspaces.save>;
-type Repair = { ok: true; before: State; after: State } | { ok: false; error: string; blockId?: string };
+type Repair = { ok: true; before: State; after: State; guardId?: string } | { ok: false; error: string; blockId?: string };
 
 function safeInputs(block: Blockly.Block): boolean {
   return block.inputList.every(input => {
@@ -98,12 +98,7 @@ function rewrite(ws: Blockly.Workspace, run: MotionRun, mode: MotionMode): void 
   first.previousConnection!.disconnect();
   if (next) last.nextConnection!.disconnect();
 
-  const taken = usedNames(ws).get('bool') ?? new Set<string>();
-  let name = 'motionActive';
-  for (let suffix = 2; taken.has(name); suffix++) name = 'motionActive' + suffix;
-  const flag = ws.newBlock('jcreatepp_set_flag');
-  flag.setFieldValue(name, 'FLAG_NAME');
-  flag.setFieldValue(mode === 'start' ? 'true' : 'toggle', 'OPERATION');
+  const { flag, condition } = motionGate(ws, mode);
   previous.connect(flag.previousConnection!);
   if (next) flag.nextConnection!.connect(next);
 
@@ -114,25 +109,84 @@ function rewrite(ws: Blockly.Workspace, run: MotionRun, mode: MotionMode): void 
     frame = ws.newBlock(update);
     frame.moveBy(40, bottom + 40);
   }
+  condition.getInput('DO')!.connection!.connect(first.previousConnection!);
+  appendAction(frame, condition);
+}
+
+function motionGate(ws: Blockly.Workspace, mode: MotionMode) {
+  const taken = usedNames(ws).get('bool') ?? new Set<string>();
+  let name = 'motionActive';
+  for (let suffix = 2; taken.has(name); suffix++) name = 'motionActive' + suffix;
+  const flag = ws.newBlock('jcreatepp_set_flag');
+  flag.setFieldValue(name, 'FLAG_NAME');
+  flag.setFieldValue(mode === 'start' ? 'true' : 'toggle', 'OPERATION');
   const condition = ws.newBlock('jcreatepp_if');
   const read = ws.newBlock('jcreatepp_flag');
   read.setFieldValue(name, 'FLAG_NAME');
   condition.getInput('CONDITION')!.connection!.connect(read.outputConnection!);
-  condition.getInput('DO')!.connection!.connect(first.previousConnection!);
-  let tail = frame.getInput('DO')!.connection!;
-  for (let b = tail.targetBlock(); b; b = b.getNextBlock()) tail = b.nextConnection!;
-  tail.connect(condition.previousConnection!);
+  return { flag, condition };
 }
 
-export function prepareMotionRepair(ws: Blockly.Workspace, id: string, mode: MotionMode): Repair {
+function appendAction(event: Blockly.Block, action: Blockly.Block): void {
+  let tail = event.getInput('DO')!.connection!;
+  for (let b = tail.targetBlock(); b; b = b.getNextBlock()) tail = b.nextConnection!;
+  tail.connect(action.previousConnection!);
+}
+
+export const CONTINUATION_TEMPLATE = 'jcreatepp.template.continuation';
+
+function eventPair(ws: Blockly.Workspace, clickId: string, frameId: string) {
+  const tops = ws.getTopBlocks(false);
+  const clicks = tops.filter(b => b.type === interact);
+  const frames = tops.filter(b => b.type === update);
+  const source = frames.find(b => b.id === frameId);
+  if (clicks.length !== 1 || clicks[0].id !== clickId || !clicks[0].isEnabled() ||
+      !source || frames.length > 2 || frames.some(b => !b.isEnabled())) return null;
+  // Preserve any event-level metadata. Removing an annotated duplicate could lose draft information.
+  const dest = frames.find(b => b !== source);
+  if (dest && (source.data || source.getCommentText())) return null;
+  const action = source.getInputTargetBlock('DO');
+  if (dest && action && !action.isEnabled()) return null;
+  return { click: clicks[0], source, dest, action };
+}
+
+function rewriteEvent(ws: Blockly.Workspace, pair: NonNullable<ReturnType<typeof eventPair>>, mode: MotionMode,
+  separateX?: number) {
+  const { click, source, dest, action } = pair;
+  const { flag, condition } = motionGate(ws, mode);
+  appendAction(click, flag);
+  if (action) {
+    source.getInput('DO')!.connection!.disconnect();
+    condition.getInput('DO')!.connection!.connect(action.previousConnection!);
+  } else {
+    condition.data = CONTINUATION_TEMPLATE;
+  }
+  appendAction(dest ?? source, condition);
+  if (dest) source.dispose(false);
+  else {
+    const at = source.getRelativeToSurfaceXY();
+    const right = Math.max(...ws.getTopBlocks(false).filter(b => b !== source).map(b => b.getRelativeToSurfaceXY().x));
+    const x = separateX !== undefined && Number.isFinite(separateX) ? separateX : right + 440;
+    source.moveBy(x - at.x, click.getRelativeToSurfaceXY().y - at.y);
+  }
+  return condition.id;
+}
+
+export function prepareMotionRepair(ws: Blockly.Workspace, id: string, mode: MotionMode,
+  clickId?: string, separateX?: number): Repair {
   if (mode !== 'start' && mode !== 'toggle') return { ok: false, error: '修正方法を選び直してください。' };
   const before = Blockly.serialization.workspaces.save(ws);
   const scratch = new Blockly.Workspace();
   Blockly.Events.disable();
   try {
     Blockly.serialization.workspaces.load(before, scratch);
-    const { runs } = scan(scratch);
-    if (runs[0]?.[0]?.id !== id) return { ok: false, error: '組み方の提案を更新しました。対象を選び直してください。' };
+    const pair = clickId ? eventPair(scratch, clickId, id) : null;
+    const runs = clickId ? [] : scan(scratch).runs;
+    if (clickId ? !pair : runs[0]?.[0]?.id !== id) return {
+      ok: false, error: clickId
+        ? '有効なインタラクト時を1つ、毎フレームを2つまでにして、編集済みの見出しや空欄がある場合は確認してください。'
+        : '組み方の提案を更新しました。対象を選び直してください。',
+    };
 
     const ids = new Set(runs.flat().map(b => b.id));
     const convert = () => workspaceToProgram(scratch, javascriptGenerator as unknown as Blockly.CodeGenerator);
@@ -148,11 +202,18 @@ export function prepareMotionRepair(ws: Blockly.Workspace, id: string, mode: Mot
     const targetErrors = original.diagnostics.filter(d => ids.has(d.blockId) && d.code === 'every-frame-only');
     if (targetErrors.length !== ids.size) return { ok: false, error: '対象の配置を確認できませんでした。' };
     const remaining = unrelated(original, ids);
-    const conflicts = new Set(motionConflicts(scratch, ids).map(c => c.key));
+    const ignored = pair?.dest
+      ? new Set(pair.source.getDescendants(false).map(block => block.id))
+      : ids;
+    const conflicts = new Set(motionConflicts(scratch, ignored).map(c => c.key));
 
-    for (const run of runs) rewrite(scratch, run, mode);
+    let guardId: string | undefined;
+    if (pair) guardId = rewriteEvent(scratch, pair, mode, separateX);
+    else for (const run of runs) rewrite(scratch, run, mode);
     const result = convert();
-    const newError = unrelated(result, new Set()).findIndex(key => {
+    const placeholder = pair && !pair.action && result.diagnostics.find(d => d.blockId === guardId && d.code === 'template-action');
+    const newError = unrelated(result, new Set()).findIndex((key, index) => {
+      if (placeholder && placeholder.index === index) return false;
       const i = remaining.indexOf(key);
       if (i < 0) return true;
       remaining.splice(i, 1);
@@ -170,7 +231,7 @@ export function prepareMotionRepair(ws: Blockly.Workspace, id: string, mode: Mot
 
     const conflict = motionConflicts(scratch).find(c => !conflicts.has(c.key));
     if (conflict) return { ok: false, error: conflict.message + ' 関連ブロックを確認し、同じ位置や角度を毎フレーム決め直す処理を見直してください。', blockId: conflict.block.id };
-    return { ok: true, before, after: Blockly.serialization.workspaces.save(scratch) };
+    return { ok: true, before, after: Blockly.serialization.workspaces.save(scratch), guardId };
   } catch {
     return { ok: false, error: '組み替えを検証できませんでした。現在の構成を保持しました。' };
   } finally {

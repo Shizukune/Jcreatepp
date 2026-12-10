@@ -110,6 +110,7 @@ namespace Jcreatepp.Editor.Core
             public string Error = "";
             /// <summary>The workspace with the part added (.json text).</summary>
             public string Json = "";
+            public string GuardId = "";
         }
 
         /// <summary>A block editor call's result: <see cref="Json"/> is the answer as JSON text when Ok.</summary>
@@ -428,15 +429,15 @@ namespace Jcreatepp.Editor.Core
             return new MotionIssue { Id = item.Get("id").AsString(), Reason = item.Get("reason").AsString() };
         }
 
-        public AddPartResult RepairMotion(string json, string blockId, string mode)
+        public AddPartResult RepairMotion(string json, string blockId, string mode, string clickId = "", double separateX = double.NaN)
         {
             if (repairMotionFn == null || repairMotionFn.IsUndefined())
                 return new AddPartResult { Ok = false, Error = "Jcreate++ のコアを更新してください。" };
-            var value = Call(repairMotionFn, json, blockId, mode);
+            var value = Call(repairMotionFn, json, blockId, mode, clickId, separateX);
             if (value == null) return new AddPartResult { Ok = false, Error = StopReason };
             var o = value.AsObject();
             if (StopIfBroken(o)) return new AddPartResult { Ok = false, Error = StopReason };
-            return new AddPartResult { Ok = o.Get("ok").AsBoolean(), Error = o.Get("error").AsString(), Json = o.Get("json").AsString() };
+            return new AddPartResult { Ok = o.Get("ok").AsBoolean(), Error = o.Get("error").AsString(), Json = o.Get("json").AsString(), GuardId = o.Get("guardId").IsUndefined() ? "" : o.Get("guardId").AsString() };
         }
 
         public AddPartResult AddPart(string json, string partId, string valuesJson)

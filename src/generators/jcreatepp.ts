@@ -79,6 +79,7 @@ export function workspaceToProgram(
     if (!block.isEnabled()) continue;
     const template = block.data;
     if (template !== 'jcreatepp.template.action' &&
+        template !== 'jcreatepp.template.continuation' &&
         template !== 'jcreatepp.template.condition' &&
         template !== 'jcreatepp.template.toggle' &&
         template !== 'jcreatepp.template.cooldown') continue;
@@ -88,7 +89,9 @@ export function workspaceToProgram(
     const action = template === 'jcreatepp.template.cooldown' && first?.type === 'jcreatepp_start_cooldown'
       ? first.getNextBlock()
       : first;
-    if (!action) report(block, 'template-action', '組み方テンプレートの「ここに動作を置く」に、動作を入れてください。');
+    if (!action) report(block, 'template-action', template === 'jcreatepp.template.continuation'
+      ? '「ここに続けたい動作を置く」に、動作をつないでください。'
+      : '組み方テンプレートの「ここに動作を置く」に、動作を入れてください。');
     if (template === 'jcreatepp.template.condition' && !condition) {
       report(block, 'template-condition', '組み方テンプレートの「もし」に、条件を入れてください。');
     }

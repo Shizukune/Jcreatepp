@@ -123,6 +123,12 @@ static class CoreHostCheck
                 afterRepair.Errors.Count == 0 && afterRepair.Code.Contains("$.onUpdate") &&
                 afterRepair.MotionSuggestions.Count == 0 && repair.Json.Contains("spin-assist"),
                 "motion assist round trip through C# and Jint" + (repair.Ok ? "" : ": " + repair.Error));
+            const string overlapped = "{\"blocks\":{\"languageVersion\":0,\"blocks\":[{\"id\":\"click-event\",\"type\":\"jcreatepp_on_interact\",\"x\":40,\"y\":40},{\"id\":\"frame-event\",\"type\":\"jcreatepp_on_update\",\"x\":56,\"y\":70}]}}";
+            var overlap = host.RepairMotion(overlapped, "frame-event", "toggle", "click-event");
+            var emptyGate = overlap.Ok ? host.Convert(overlap.Json) : null;
+            Expect(overlap.Ok && overlap.GuardId != "" && emptyGate != null &&
+                emptyGate.Errors.Count == 1 && emptyGate.Errors[0].Contains("続けたい動作"),
+                "empty overlapped event creates an editable motion gate" + (overlap.Ok ? "" : ": " + overlap.Error));
         }
 
         // 6. Blockly throwing inside: the host stops; a new host works.

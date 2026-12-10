@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import * as vm from 'node:vm';
 import { applyMotionRepair, MOTION_REPAIR_EVENT } from '../src/blocks/applyMotionRepair';
 import { inspectMotion, prepareMotionRepair, type MotionMode } from '../src/blocks/motionRepair';
+import { headerInMouth } from '../src/blocks/eventOverlap';
 import { createRunner } from '../src/sim/runner';
 import { b, bool, num, onEvent, workspace, xyz } from './build';
 import { generateCode, loadWorkspace, saveWorkspace } from './harness';
@@ -313,4 +314,79 @@ test('preflight disables both actions and identifies the related block on confli
   const { suggestions } = inspectMotion(ws);
   assert.equal(suggestions[0]?.start?.id, fixed.id);
   assert.equal(suggestions[0]?.toggle?.id, fixed.id);
+});
+
+test('drop geometry needs the leading header inside the statement mouth', () => {
+  const mouth = { left: 20, top: 35, right: 100, bottom: 57 };
+  const header = { left: 23, top: 29, right: 140, bottom: 63 };
+  assert.equal(headerInMouth(header, mouth), true, 'a large body does not have to fit');
+  assert.equal(headerInMouth({ ...header, top: 1, bottom: 35 }, mouth), false, 'owner header');
+  assert.equal(headerInMouth({ ...header, left: -2 }, mouth), false, 'grazing the outer edge');
+  assert.equal(headerInMouth({ ...header, left: 104, right: 210 }, mouth), false, 'independent placement');
+});
+
+for (const mode of ['start', 'toggle'] as const) {
+  test(`empty overlapped event permits filling the validated gate later (${mode})`, () => {
+    const clickEvent = click([]);
+    const frameEvent = frame([]);
+    const input = loadWorkspace(workspace(clickEvent, frameEvent));
+    const plan = prepareMotionRepair(input, frameEvent.id, mode, clickEvent.id);
+    assert.ok(plan.ok, plan.ok ? undefined : plan.error);
+    assert.throws(() => generateCode(plan.after), /ここに続けたい動作を置く/);
+    const restored = loadWorkspace(JSON.parse(JSON.stringify(plan.after)));
+    const guard = restored.getBlockById(plan.guardId!)!;
+    assert.equal(guard.getSurroundParent()?.id, frameEvent.id, 'keeps the independent update event ID');
+    const action = Blockly.serialization.blocks.append(spin(), restored, { recordUndo: false });
+    guard.getInput('DO')!.connection!.connect(action.previousConnection!);
+    const runner = createRunner(generateCode(saveWorkspace(restored)));
+    runner.start();
+    runner.advance(0.3);
+    assert.equal(runner.item.rotation.createEulerAngles().y, 0);
+    runner.interact();
+    runner.advance(0.3);
+    const angle = runner.item.rotation.createEulerAngles().y;
+    assert.ok(angle > 1);
+    runner.interact();
+    runner.advance(0.3);
+    assert.equal(runner.item.rotation.createEulerAngles().y === angle, mode === 'toggle');
+  });
+}
+
+test('overlap merger gates only the dropped event and keeps the independent body first', () => {
+  const clickEvent = click([b('jcreatepp_add_position', { inputs: xyz(0, 1, 0) })]);
+  const originalMove = b('jcreatepp_add_position', { inputs: xyz(0, 0, 0.01) });
+  const existing = frame([originalMove]);
+  const motion = spin();
+  const dropped = frame([motion, sway()]);
+  const ws = loadWorkspace(workspace(clickEvent, existing, dropped));
+  const plan = prepareMotionRepair(ws, dropped.id, 'start', clickEvent.id);
+  assert.ok(plan.ok, plan.ok ? undefined : plan.error);
+  const repaired = loadWorkspace(plan.after);
+  assert.equal(repaired.getBlockById(dropped.id), null);
+  assert.equal(repaired.getBlockById(existing.id)!.getInputTargetBlock('DO')?.id, originalMove.id);
+  assert.equal(repaired.getBlockById(plan.guardId!)?.getInputTargetBlock('DO')?.id, motion.id);
+  const runner = createRunner(generateCode(plan.after));
+  runner.start();
+  runner.advance(0.1);
+  assert.ok(runner.item.position.z > 0);
+  assert.equal(runner.item.position.x, 0);
+  runner.interact();
+  runner.advance(0.3);
+  assert.equal(runner.item.position.y, 1);
+  assert.ok(runner.item.rotation.createEulerAngles().y > 1);
+  assert.notEqual(runner.item.position.x, 0);
+});
+
+test('overlap repair rejects stale IDs and new frame conflicts without editing', () => {
+  const clickEvent = click([]);
+  const dropped = frame([spin()]);
+  const existing = frame([b('jcreatepp_set_rotation', { inputs: xyz(0, 1, 0) })]);
+  const ws = loadWorkspace(workspace(clickEvent, existing, dropped));
+  const before = saveWorkspace(ws);
+  assert.equal(prepareMotionRepair(ws, dropped.id, 'start', 'stale').ok, false);
+  const plan = prepareMotionRepair(ws, dropped.id, 'start', clickEvent.id);
+  // A conflict can already be present because the two independent frame events both write
+  // rotation. Merging them must not make that ambiguous setup runnable.
+  assert.equal(plan.ok, false);
+  assert.deepEqual(saveWorkspace(ws), before);
 });

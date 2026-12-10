@@ -44,6 +44,11 @@ class BeginnerTemplatesCheck
             (string)previewType.GetField("blockStale", flags).GetValue(stalePreview) != "apply a suggestion")
             throw new Exception("stale preview must pause and keep recovery guidance");
         Console.WriteLine("motion card placement and stale preview checked");
+        var mouth = new Box(20, 35, 80, 22);
+        if (!BlockEditorWindow.HeaderInMouth(new Box(23, 37, 22, 18), mouth) ||
+            BlockEditorWindow.HeaderInMouth(new Box(23, 13, 22, 18), mouth) ||
+            BlockEditorWindow.HeaderInMouth(new Box(104, 37, 22, 18), mouth))
+            throw new Exception("overlap placement must enter the statement mouth");
         var switching = new BlockEditorWindow();
         var oldTarget = new GameObject("A");
         var newTarget = new GameObject("B");
