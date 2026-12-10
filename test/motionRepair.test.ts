@@ -65,7 +65,7 @@ for (const [label, rotation, translation] of [
 
 test('keeps one-shot order, reuses update, and avoids bool names', () => {
   const oneShot = b('jcreatepp_add_position', { inputs: xyz(0, 1, 0) });
-  const existing = b('jcreatepp_set_bool_var', { fields: { VAR_NAME: 'motionActive' }, inputs: { VALUE: bool(true) } });
+  const existing = b('jcreatepp_set_bool_var', { fields: { VAR_NAME: '動作中' }, inputs: { VALUE: bool(true) } });
   const first = spin(), second = sway();
   const update = frame([existing]);
   const event = click([first, oneShot, second]);
@@ -74,7 +74,7 @@ test('keeps one-shot order, reuses update, and avoids bool names', () => {
   const { after } = plan(ws, 'start');
   const repaired = loadWorkspace(after);
   const setter = repaired.getBlockById(event.id)!.getInputTargetBlock('DO')!;
-  assert.equal(setter.getFieldValue('FLAG_NAME'), 'motionActive2');
+  assert.equal(setter.getFieldValue('FLAG_NAME'), '動作中2');
   assert.equal(setter.getNextBlock()?.id, oneShot.id);
   assert.equal(setter.getNextBlock()?.getNextBlock()?.type, 'jcreatepp_set_flag');
   const final = repaired;
@@ -321,7 +321,8 @@ test('drop geometry needs the leading header inside the statement mouth', () => 
   const header = { left: 23, top: 29, right: 140, bottom: 63 };
   assert.equal(headerInMouth(header, mouth), true, 'a large body does not have to fit');
   assert.equal(headerInMouth({ ...header, top: 1, bottom: 35 }, mouth), false, 'owner header');
-  assert.equal(headerInMouth({ ...header, left: -2 }, mouth), false, 'grazing the outer edge');
+  assert.equal(headerInMouth({ ...header, top: 13, bottom: 43 }, mouth), true, 'offset toward the owner header');
+  assert.equal(headerInMouth({ ...header, left: -2, right: 21 }, mouth), false, 'grazing the outer edge');
   assert.equal(headerInMouth({ ...header, left: 104, right: 210 }, mouth), false, 'independent placement');
 });
 
@@ -388,5 +389,6 @@ test('overlap repair rejects stale IDs and new frame conflicts without editing',
   // A conflict can already be present because the two independent frame events both write
   // rotation. Merging them must not make that ambiguous setup runnable.
   assert.equal(plan.ok, false);
+  if (!plan.ok) assert.equal(plan.blockId, existing.inputs?.DO.block.id);
   assert.deepEqual(saveWorkspace(ws), before);
 });

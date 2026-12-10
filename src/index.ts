@@ -354,8 +354,7 @@ let motionNotice = '';
 let motionSnapshot = '';
 let motionInspection: ReturnType<typeof inspectMotion>;
 let overlap: { clickId: string; frameId: string; snapshot: string; start: ReturnType<typeof prepareMotionRepair>; toggle: ReturnType<typeof prepareMotionRepair> } | null = null;
-let dragFrame = '';
-let dropFrame = '';
+let overlapDrag: { id: string; move?: Blockly.Events.BlockMove } | null = null;
 
 function inspectOverlap(clickId: string, frameId: string) {
   const separateX = Math.max(...ws.getTopBlocks(false).filter(b => b.id !== frameId)
@@ -391,15 +390,18 @@ function drawMotionAssist() {
   if (overlap) {
     const candidate = overlap;
     const heading = document.createElement('strong');
-    heading.textContent = 'クリックした後も、この動きを続けますか？';
+    heading.textContent = 'インタラクト（クリックした後）も動かしますか？';
     const hint = document.createElement('p');
     hint.textContent = '重ねただけでは、毎フレームの処理はクリックと関係なく動きます。クリックで動き始める形に組み替えられます。';
     motionAssist.append(heading, hint);
     for (const mode of ['start', 'toggle'] as const) {
       const plan = candidate[mode];
       if (!plan.ok) {
-        if (mode === 'start' || candidate.start.ok || candidate.start.error !== plan.error)
-          motionAssist.append(motionIssueRow({ id: candidate.frameId, reason: plan.error }));
+        if (mode === 'start' || candidate.start.ok || candidate.start.error !== plan.error || candidate.start.blockId !== plan.blockId)
+          motionAssist.append(motionIssueRow({
+            id: plan.blockId && ws.getBlockById(plan.blockId) ? plan.blockId : candidate.frameId,
+            reason: plan.error,
+          }));
         continue;
       }
       const button = document.createElement('button');
@@ -416,6 +418,14 @@ function drawMotionAssist() {
       });
       motionAssist.append(button);
     }
+    const separate = document.createElement('button');
+    separate.textContent = '別々のイベントとして使う';
+    separate.addEventListener('click', () => {
+      overlap = null;
+      motionNotice = '別々のイベントとして残しました。';
+      drawMotionAssist();
+    });
+    motionAssist.append(separate);
   }
   if (emptyGuard) motionAssist.append(motionIssueRow({ id: emptyGuard.id, reason: 'もしフラグがオンなら、の中に続けたい動作を置いてください。' }));
   if (motionNotice) {
@@ -661,22 +671,29 @@ if (ws) {
       const drag = e as Blockly.Events.BlockDrag;
       if (drag.isStart) {
         overlap = null;
-        dropFrame = '';
-        dragFrame = drag.blockId ?? '';
+        overlapDrag = drag.blockId ? { id: drag.blockId } : null;
         drawMotionAssist();
       } else {
-        dropFrame = drag.blockId === dragFrame ? dragFrame : '';
-        dragFrame = '';
+        const ended = overlapDrag;
+        if (!ended || drag.blockId !== ended.id) return;
+        // Blockly can omit BLOCK_MOVE when a drag ends at its original location.
+        // Wait for any move in this batch, otherwise use the final rendered location.
+        queueMicrotask(() => {
+          if (overlapDrag !== ended) return;
+          overlapDrag = null;
+          const block = ws.getBlockById(ended.id);
+          if (!block || ended.move?.newParentId) return;
+          const drop = ended.move?.newCoordinate ?? block.getRelativeToSurfaceXY();
+          const clickId = overlappedClickEvent(ws, ended.id, drop);
+          if (clickId) overlap = inspectOverlap(clickId, ended.id);
+          drawMotionAssist();
+        });
       }
       return;
     }
     if (e.type !== Blockly.Events.BLOCK_MOVE) return;
     const move = e as Blockly.Events.BlockMove;
-    if (!dropFrame || move.blockId !== dropFrame || !move.reason?.includes('drag')) return;
-    dropFrame = '';
-    if (move.newParentId || !move.newCoordinate) return;
-    const clickId = overlappedClickEvent(ws, move.blockId, move.newCoordinate);
-    if (clickId) overlap = inspectOverlap(clickId, move.blockId);
+    if (overlapDrag && move.blockId === overlapDrag.id && move.reason?.includes('drag')) overlapDrag.move = move;
   });
 
   // ワークスペース変更時: 自動保存 + リアルタイム警告 + コード生成

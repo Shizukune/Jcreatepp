@@ -111,6 +111,7 @@ namespace Jcreatepp.Editor.Core
             /// <summary>The workspace with the part added (.json text).</summary>
             public string Json = "";
             public string GuardId = "";
+            public string BlockId = "";
         }
 
         /// <summary>A block editor call's result: <see cref="Json"/> is the answer as JSON text when Ok.</summary>
@@ -437,7 +438,13 @@ namespace Jcreatepp.Editor.Core
             if (value == null) return new AddPartResult { Ok = false, Error = StopReason };
             var o = value.AsObject();
             if (StopIfBroken(o)) return new AddPartResult { Ok = false, Error = StopReason };
-            return new AddPartResult { Ok = o.Get("ok").AsBoolean(), Error = o.Get("error").AsString(), Json = o.Get("json").AsString(), GuardId = o.Get("guardId").IsUndefined() ? "" : o.Get("guardId").AsString() };
+            var guardId = o.Get("guardId");
+            var blockedId = o.Get("blockId");
+            return new AddPartResult {
+                Ok = o.Get("ok").AsBoolean(), Error = o.Get("error").AsString(), Json = o.Get("json").AsString(),
+                GuardId = guardId.IsUndefined() ? "" : guardId.AsString(),
+                BlockId = blockedId.IsUndefined() ? "" : blockedId.AsString(),
+            };
         }
 
         public AddPartResult AddPart(string json, string partId, string valuesJson)

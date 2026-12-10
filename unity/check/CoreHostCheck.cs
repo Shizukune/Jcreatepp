@@ -129,6 +129,12 @@ static class CoreHostCheck
             Expect(overlap.Ok && overlap.GuardId != "" && emptyGate != null &&
                 emptyGate.Errors.Count == 1 && emptyGate.Errors[0].Contains("続けたい動作"),
                 "empty overlapped event creates an editable motion gate" + (overlap.Ok ? "" : ": " + overlap.Error));
+            var competing = overlapped.Replace(
+                "{\"id\":\"frame-event\",\"type\":\"jcreatepp_on_update\",\"x\":56,\"y\":70}",
+                "{\"id\":\"existing-frame\",\"type\":\"jcreatepp_on_update\",\"inputs\":{\"DO\":{\"block\":{\"id\":\"fixed-angle\",\"type\":\"jcreatepp_set_rotation\"}}}}," +
+                "{\"id\":\"frame-event\",\"type\":\"jcreatepp_on_update\",\"inputs\":{\"DO\":{\"block\":{\"type\":\"jcreatepp_continuous_rotation\"}}}}");
+            var conflict = host.RepairMotion(competing, "frame-event", "start", "click-event");
+            Expect(!conflict.Ok && conflict.BlockId == "fixed-angle", "overlap conflict identifies the original Unity block");
         }
 
         // 6. Blockly throwing inside: the host stops; a new host works.

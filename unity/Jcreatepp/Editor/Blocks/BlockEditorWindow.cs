@@ -1519,16 +1519,13 @@ namespace Jcreatepp.Editor.Blocks
             var mouth = frameLayout.StatementMouths.Find(slot => slot.Owner == frame && slot.Input.Name == "DO");
             if (mouth == null) return "";
             var frameBox = frameLayout.ByNode[frame].Box;
-            var width = Math.Min(22, frameBox.W);
-            var fullHeight = mouth.Box.Y - frameBox.Y;
-            var height = Math.Min(18, fullHeight);
-            var probe = new Box(at.x, at.y + (fullHeight - height) / 2, width, height);
+            var header = new Box(at.x, at.y, frameBox.W, mouth.Box.Y - frameBox.Y);
             string hit = "";
             foreach (var slot in canvasLayout.StatementMouths)
             {
                 if (slot.Owner.Type != "jcreatepp_on_interact" || slot.Owner.Parent != null ||
                     slot.Owner.Extra.Bool("collapsed", false) || slot.Input.Name != "DO" ||
-                    !HeaderInMouth(probe, slot.Box)) continue;
+                    !HeaderInMouth(header, slot.Box)) continue;
                 var clickDisabled = slot.Owner.Extra.Array("disabledReasons");
                 if (!slot.Owner.Extra.Bool("enabled", true) || (clickDisabled != null && clickDisabled.Count > 0)) continue;
                 if (hit != "") return "";
@@ -1539,12 +1536,13 @@ namespace Jcreatepp.Editor.Blocks
 
         internal static bool HeaderInMouth(Box header, Box mouth)
         {
-            var x = header.X + header.W / 2;
-            var y = header.Y + header.H / 2;
-            if (x <= mouth.X + 2 || x >= mouth.Right - 2 || y <= mouth.Y + 2 || y >= mouth.Bottom - 2) return false;
             var width = Math.Min(header.Right, mouth.Right) - Math.Max(header.X, mouth.X);
             var height = Math.Min(header.Bottom, mouth.Bottom) - Math.Max(header.Y, mouth.Y);
-            return header.W > 0 && header.H > 0 && width * height >= header.W * header.H * 0.6f;
+            if (width < 6 || height < 4) return false;
+            const float tolerance = 4;
+            var paddedWidth = Math.Min(header.Right, mouth.Right + tolerance) - Math.Max(header.X, mouth.X - tolerance);
+            var paddedHeight = Math.Min(header.Bottom, mouth.Bottom + tolerance) - Math.Max(header.Y, mouth.Y - tolerance);
+            return paddedWidth * paddedHeight >= 64;
         }
 
         static double Snap(float v)
@@ -2185,19 +2183,31 @@ namespace Jcreatepp.Editor.Blocks
         {
             if (overlapFrameId == "" || overlapCardVisible || dragging != null) return;
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-            EditorGUILayout.LabelField("クリックした後も、この動きを続けますか？", EditorStyles.wordWrappedLabel);
-            EditorGUILayout.HelpBox("重ねただけでは毎フレームはクリックと関係なく動きます。クリックで始める形に組み替えられます。", MessageType.Info);
+            EditorGUILayout.LabelField("インタラクト（クリックした後）も動かしますか？", EditorStyles.wordWrappedLabel);
+            EditorGUILayout.HelpBox("重ねただけでは毎フレームはインタラクトと関係なく動きます。インタラクト時に動き始める形に組み替えられます。", MessageType.Info);
             DrawEventOverlapChoice(overlapStart, "クリックで開始（おすすめ）");
-            if (overlapToggle.Ok || overlapStart.Ok || overlapToggle.Error != overlapStart.Error)
+            if (overlapToggle.Ok || overlapStart.Ok || overlapToggle.Error != overlapStart.Error || overlapToggle.BlockId != overlapStart.BlockId)
                 DrawEventOverlapChoice(overlapToggle, "クリックで開始・停止");
+            if (GUILayout.Button("別々のイベントとして使う")) DismissEventOverlap();
             EditorGUILayout.EndVertical();
+        }
+
+        void DismissEventOverlap()
+        {
+            ClearEventOverlap();
+            notice = "別々のイベントとして残しました。";
+            Repaint();
+            GUIUtility.ExitGUI();
         }
 
         void DrawEventOverlapChoice(CoreHost.AddPartResult repair, string label)
         {
             if (!repair.Ok)
             {
-                EditorGUILayout.HelpBox(repair.Error, MessageType.Info);
+                DrawMotionIssue(new CoreHost.MotionIssue {
+                    Id = repair.BlockId != "" && ws.Find(repair.BlockId) != null ? repair.BlockId : overlapFrameId,
+                    Reason = repair.Error,
+                });
                 return;
             }
             if (!GUILayout.Button(label)) return;
@@ -2235,7 +2245,7 @@ namespace Jcreatepp.Editor.Blocks
             if (!HasMotionSuggestions()) return;
             if (motionCardVisible && result.MotionIssues.Count == 0) return;
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-            EditorGUILayout.LabelField("クリックした後も動かし続けますか？", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("インタラクト（クリックした後）も動かしますか？", EditorStyles.wordWrappedLabel);
             foreach (var suggestion in result.MotionSuggestions)
             {
                 if (motionCardVisible) continue;
@@ -2279,7 +2289,7 @@ namespace Jcreatepp.Editor.Blocks
             if (x + box.W < 0 || x > canvas.width || y + box.H < 0 || y > canvas.height) return false;
 
             const float width = 312, gap = 10;
-            var height = eventOverlap ? 135f : 116f;
+            var height = eventOverlap ? 158f : 116f;
             var alignedX = Mathf.Clamp(x, gap, Math.Max(gap, canvas.width - width - gap));
             var alignedY = Mathf.Clamp(y, gap, Math.Max(gap, canvas.height - height - gap));
             var nearby = new[]
@@ -2301,13 +2311,15 @@ namespace Jcreatepp.Editor.Blocks
             var cardY = card.y;
             EditorGUI.DrawRect(card, CanvasColour);
             Outline(card, SelectColour, 1, 3);
-            GUI.Label(new Rect(cardX + 10, cardY + 7, width - 20, 20), "クリックした後も動かし続けますか？", EditorStyles.boldLabel);
+            GUI.Label(new Rect(cardX + 10, cardY + 7, width - 20, 24), "インタラクト（クリックした後）も動かしますか？", EditorStyles.wordWrappedLabel);
             GUI.Label(new Rect(cardX + 10, cardY + 31, width - 20, eventOverlap ? 39 : 20),
-                eventOverlap ? "重ねただけでは、毎フレームの処理はクリックと関係なく動きます。" : "続く動きを毎フレームにまとめます。",
+                eventOverlap ? "重ねただけでは、毎フレームの処理はインタラクトと関係なく動きます。" : "続く動きを毎フレームにまとめます。",
                 EditorStyles.wordWrappedMiniLabel);
             var buttonY = cardY + (eventOverlap ? 75 : 56);
             var start = GUI.Button(new Rect(cardX + 10, buttonY, width - 20, 23), "クリックで開始（おすすめ）");
             var toggle = GUI.Button(new Rect(cardX + 10, buttonY + 27, width - 20, 23), "クリックで開始・停止");
+            if (eventOverlap && GUI.Button(new Rect(cardX + 10, buttonY + 54, width - 20, 23), "別々のイベントとして使う"))
+                DismissEventOverlap();
             if (start || toggle)
             {
                 if (eventOverlap) ApplyEventOverlap(toggle ? overlapToggle : overlapStart);

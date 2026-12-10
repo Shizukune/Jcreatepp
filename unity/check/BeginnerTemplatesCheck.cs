@@ -46,7 +46,10 @@ class BeginnerTemplatesCheck
         Console.WriteLine("motion card placement and stale preview checked");
         var mouth = new Box(20, 35, 80, 22);
         if (!BlockEditorWindow.HeaderInMouth(new Box(23, 37, 22, 18), mouth) ||
+            !BlockEditorWindow.HeaderInMouth(new Box(12, 25, 24, 18), mouth) ||
+            BlockEditorWindow.HeaderInMouth(new Box(5, 21, 16, 15), mouth) ||
             BlockEditorWindow.HeaderInMouth(new Box(23, 13, 22, 18), mouth) ||
+            BlockEditorWindow.HeaderInMouth(new Box(4, 21, 16, 15), mouth) ||
             BlockEditorWindow.HeaderInMouth(new Box(104, 37, 22, 18), mouth))
             throw new Exception("overlap placement must enter the statement mouth");
         var switching = new BlockEditorWindow();

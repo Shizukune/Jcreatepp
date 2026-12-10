@@ -2,19 +2,15 @@ import * as Blockly from 'blockly/core';
 
 type Bounds = { left: number; top: number; right: number; bottom: number };
 
-/** Test the leading part of the dragged header, so a tall body can extend beyond the mouth. */
+/** Compare the header alone, with modest tolerance around the statement mouth. */
 export function headerInMouth(header: Bounds, mouth: Bounds): boolean {
-  const width = Math.min(22, header.right - header.left);
-  const fullHeight = header.bottom - header.top;
-  const height = Math.min(18, fullHeight);
-  if (width <= 0 || height <= 0) return false;
-  const top = header.top + (fullHeight - height) / 2;
-  const x = header.left + width / 2;
-  const y = top + height / 2;
-  if (x <= mouth.left + 2 || x >= mouth.right - 2 || y <= mouth.top + 2 || y >= mouth.bottom - 2) return false;
-  const w = Math.min(header.left + width, mouth.right) - Math.max(header.left, mouth.left);
-  const h = Math.min(top + height, mouth.bottom) - Math.max(top, mouth.top);
-  return w * h >= width * height * 0.6;
+  const width = Math.min(header.right, mouth.right) - Math.max(header.left, mouth.left);
+  const height = Math.min(header.bottom, mouth.bottom) - Math.max(header.top, mouth.top);
+  if (width < 6 || height < 4) return false;
+  const tolerance = 4;
+  const paddedWidth = Math.min(header.right, mouth.right + tolerance) - Math.max(header.left, mouth.left - tolerance);
+  const paddedHeight = Math.min(header.bottom, mouth.bottom + tolerance) - Math.max(header.top, mouth.top - tolerance);
+  return paddedWidth * paddedHeight >= 64;
 }
 
 // Jcreate++ event hats have exactly a header, a DO row and a footer. Use the

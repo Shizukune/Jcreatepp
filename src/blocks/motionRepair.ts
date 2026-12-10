@@ -115,8 +115,9 @@ function rewrite(ws: Blockly.Workspace, run: MotionRun, mode: MotionMode): void 
 
 function motionGate(ws: Blockly.Workspace, mode: MotionMode) {
   const taken = usedNames(ws).get('bool') ?? new Set<string>();
-  let name = 'motionActive';
-  for (let suffix = 2; taken.has(name); suffix++) name = 'motionActive' + suffix;
+  const baseName = '動作中';
+  let name = baseName;
+  for (let suffix = 2; taken.has(name); suffix++) name = baseName + suffix;
   const flag = ws.newBlock('jcreatepp_set_flag');
   flag.setFieldValue(name, 'FLAG_NAME');
   flag.setFieldValue(mode === 'start' ? 'true' : 'toggle', 'OPERATION');
