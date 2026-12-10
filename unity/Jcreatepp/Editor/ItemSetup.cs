@@ -17,6 +17,66 @@ namespace Jcreatepp.Editor
             public readonly List<string> Warnings = new List<string>();
         }
 
+        public static string RegisterWorldReference(GameObject sender, GameObject receiver, string preferredId)
+        {
+            if (sender == null || receiver == null || sender == receiver ||
+                EditorUtility.IsPersistent(sender) || EditorUtility.IsPersistent(receiver) ||
+                !sender.scene.IsValid() || sender.scene != receiver.scene)
+                return null;
+
+            var references = sender.GetComponent<WorldItemReferenceList>();
+            var receiverItem = receiver.GetComponent<Item>();
+            if (references != null && receiverItem != null)
+            {
+                string existingId = null;
+                foreach (var entry in references.WorldItemReferences)
+                {
+                    if (entry == null || entry.Item as Object != receiverItem || string.IsNullOrWhiteSpace(entry.Id)) continue;
+                    if (entry.Id == preferredId) return entry.Id;
+                    if (existingId == null) existingId = entry.Id;
+                }
+                if (existingId != null) return existingId;
+            }
+
+            if (references == null) references = Undo.AddComponent<WorldItemReferenceList>(sender);
+            var serialized = new SerializedObject(references);
+            var entries = serialized.FindProperty("worldItemReferences");
+            if (entries == null || !entries.isArray) return null;
+
+            var used = new HashSet<string>();
+            SerializedProperty emptyEntry = null;
+            for (var i = 0; i < entries.arraySize; i++)
+            {
+                var entry = entries.GetArrayElementAtIndex(i);
+                var id = entry.FindPropertyRelative("id");
+                var item = entry.FindPropertyRelative("item");
+                if (id == null || item == null) return null;
+                if (used.Add(id.stringValue) && id.stringValue == preferredId &&
+                    !string.IsNullOrWhiteSpace(preferredId) && item.objectReferenceValue == null)
+                    emptyEntry = entry;
+            }
+
+            var baseId = string.IsNullOrWhiteSpace(preferredId) ? "receiver" : preferredId;
+            var referenceId = baseId;
+            var destination = emptyEntry;
+            if (destination == null)
+            {
+                for (var suffix = 2; used.Contains(referenceId); suffix++) referenceId = baseId + "_" + suffix;
+                entries.arraySize++;
+                destination = entries.GetArrayElementAtIndex(entries.arraySize - 1);
+            }
+
+            var destinationId = destination.FindPropertyRelative("id");
+            var destinationItem = destination.FindPropertyRelative("item");
+            if (destinationId == null || destinationItem == null) return null;
+
+            if (receiverItem == null) receiverItem = Undo.AddComponent<Item>(receiver);
+            destinationId.stringValue = referenceId;
+            destinationItem.objectReferenceValue = receiverItem;
+            serialized.ApplyModifiedProperties();
+            return referenceId;
+        }
+
         public static Result Apply(GameObject target, JavaScriptAsset script)
         {
             var result = new Result();

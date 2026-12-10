@@ -429,9 +429,9 @@ namespace Jcreatepp.Editor.Blocks
         }
 
         /// <summary>Records the workspace as one Undo step and converts it again shortly.</summary>
-        void Commit(string what)
+        void Commit(string what, bool newUndoGroup = true)
         {
-            Undo.IncrementCurrentGroup();
+            if (newUndoGroup) Undo.IncrementCurrentGroup();
             Undo.RecordObject(state, "Jcreate++ ブロック: " + what);
             state.Json = ws.Tops.Count == 0 ? "" : ws.ToJson(false);
             wsJson = state.Json;
@@ -1909,8 +1909,8 @@ namespace Jcreatepp.Editor.Blocks
             if (kind == TemplateKind.Send)
             {
                 GUILayout.Label("① 別のアイテムに「合図を受けたら上に動く」を設定します。", smallWrap);
-                GUILayout.Label("② 送信側の Inspector で World Item Reference List に、ID「receiver」で受信側を登録します。", smallWrap);
-                GUILayout.Label("③ 送信ブロックを選ぶと、右の「送信先の参照 ID」から登録済みの相手を選べます。メッセージ名は両方でそろえます。", smallWrap);
+                GUILayout.Label("② 送信ブロックを選び、右の「送信先」で受信側を選びます。", smallWrap);
+                GUILayout.Label("③ メッセージ名を送信側と受信側でそろえます。", smallWrap);
             }
             var key = "ready:" + kind;
             EnsureExample(key, kind, true);
@@ -1937,7 +1937,7 @@ namespace Jcreatepp.Editor.Blocks
                 notice = "右の「クリックを試す」を押すと箱が上がります。動きを確認したら、オブジェクトに設定できます。";
             }
             if (kind == TemplateKind.Send)
-                notice = "「指定アイテム」には、送信側の World Item Reference List に登録した相手の参照名を入れてください。受信側でも同じメッセージ名を使います。";
+                notice = "送信ブロックを選び、右の「送信先」で相手を選びます。受信側でも同じメッセージ名を使います。";
             else if (kind == TemplateKind.Receive)
                 notice = "受信する合図は「" + target.Fields.String("MESSAGE", "") + "」です。送信側にも同じメッセージ名を入れてください。";
             GUIUtility.ExitGUI();
@@ -2119,6 +2119,11 @@ namespace Jcreatepp.Editor.Blocks
                 SelectEditingTarget(Selection.activeGameObject);
                 GUIUtility.ExitGUI();
             }
+            if (editingTarget == null && GUILayout.Button("箱を作る", EditorStyles.miniButton))
+            {
+                CreateBox();
+                GUIUtility.ExitGUI();
+            }
             EditorGUILayout.LabelField("② 左のテンプレートで動きを選ぶ", EditorStyles.boldLabel);
             EditorGUILayout.LabelField("見本を選んで追加し、数値を変えます。慣れてきたら他のタブからブロックを足せます。", EditorStyles.wordWrappedMiniLabel);
             DrawReferencePicker();
@@ -2287,6 +2292,33 @@ namespace Jcreatepp.Editor.Blocks
             preview.ShowCode(result.Code);
         }
 
+        void CreateBox()
+        {
+            Undo.IncrementCurrentGroup();
+            var group = Undo.GetCurrentGroup();
+            const string action = "Jcreate++ 箱を作る";
+            Undo.SetCurrentGroupName(action);
+            var box = new GameObject("箱");
+            var selected = Selection.activeGameObject;
+            if (selected != null && selected.scene == box.scene)
+                box.transform.position = selected.transform.position + new Vector3(2, 0, 0);
+            Undo.RegisterCreatedObjectUndo(box, action);
+            var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Undo.RegisterCreatedObjectUndo(cube, action);
+            Undo.SetTransformParent(cube.transform, box.transform, action);
+            Undo.RecordObject(cube.transform, action);
+            cube.transform.localPosition = Vector3.zero;
+            Undo.AddComponent<Item>(box);
+            SelectEditingTarget(box);
+            if (editingTarget != box)
+            {
+                Undo.RevertAllDownToGroup(group);
+                return;
+            }
+            Undo.CollapseUndoOperations(group);
+            Selection.activeGameObject = box;
+        }
+
         void DrawReferencePicker()
         {
             var block = Selected();
@@ -2295,13 +2327,48 @@ namespace Jcreatepp.Editor.Blocks
                 block.Type != "jcreatepp_send_message_value_to_item" &&
                 block.Type != "jcreatepp_send_message_value_to_item_once")) return;
 
-            var ids = SetupChecks.AssignedWorldReferenceIds(editingTarget);
-            if (ids.Count == 0)
+            if (editingTarget == null || EditorUtility.IsPersistent(editingTarget))
             {
-                EditorGUILayout.LabelField("送信先を選ぶには、送信側の World Item Reference List に相手を登録します。", EditorStyles.wordWrappedMiniLabel);
+                EditorGUILayout.LabelField("先に送信側のオブジェクトを選んでください。", EditorStyles.wordWrappedMiniLabel);
                 return;
             }
-            var current = ids.IndexOf(block.Fields.String("ITEM_NAME", ""));
+
+            var id = block.Fields.String("ITEM_NAME", "");
+            GameObject receiver = null;
+            var references = editingTarget.GetComponent<WorldItemReferenceList>();
+            if (references != null)
+                foreach (var entry in references.WorldItemReferences)
+                    if (entry != null && entry.Id == id && entry.Item as UnityEngine.Object != null)
+                    {
+                        receiver = ((Item)entry.Item).gameObject;
+                        break;
+                    }
+
+            var next = (GameObject)EditorGUILayout.ObjectField(new GUIContent("送信先"), receiver, typeof(GameObject), true);
+            if (next != null && next != receiver)
+            {
+                Undo.IncrementCurrentGroup();
+                var group = Undo.GetCurrentGroup();
+                Undo.SetCurrentGroupName("Jcreate++ 送信先を登録");
+                var registeredId = ItemSetup.RegisterWorldReference(editingTarget, next, id);
+                if (registeredId == null)
+                {
+                    Undo.RevertAllDownToGroup(group);
+                    notice = "送信先を登録できませんでした。送信側とは別の、同じシーンのオブジェクトを選んでください。";
+                }
+                else
+                {
+                    block.Fields["ITEM_NAME"] = registeredId;
+                    Commit("送信先を選ぶ", false);
+                    Undo.CollapseUndoOperations(group);
+                    notice = "送信先に「" + next.name + "」を登録しました。";
+                }
+                GUIUtility.ExitGUI();
+            }
+
+            var ids = SetupChecks.AssignedWorldReferenceIds(editingTarget);
+            if (ids.Count == 0) return;
+            var current = ids.IndexOf(id);
             var options = new List<string> { "登録済みの参照を選ぶ…" };
             options.AddRange(ids);
             var chosen = EditorGUILayout.Popup("送信先の参照 ID", current + 1, options.ToArray());

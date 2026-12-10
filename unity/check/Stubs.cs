@@ -10,9 +10,12 @@ namespace UnityEngine
     public partial class Behaviour : Component { }
     public partial class MonoBehaviour : Behaviour { }
     public partial class ScriptableObject : Object { }
+    public enum PrimitiveType { Cube }
     public sealed partial class GameObject : Object
     {
         public GameObject(string name) { }
+        public static GameObject CreatePrimitive(PrimitiveType type) { return null; }
+        public SceneManagement.Scene scene;
         public Transform transform;
         public T GetComponent<T>() { return default(T); }
         public T GetComponentInChildren<T>(bool includeInactive) { return default(T); }
@@ -42,6 +45,17 @@ namespace UnityEngine
         public Quaternion(float x, float y, float z, float w) { }
         public static Quaternion Euler(float x, float y, float z) { return identity; }
         public static Vector3 operator *(Quaternion rotation, Vector3 point) { return point; }
+    }
+    namespace SceneManagement
+    {
+        public struct Scene
+        {
+            public bool IsValid() { return true; }
+            public static bool operator ==(Scene a, Scene b) { return true; }
+            public static bool operator !=(Scene a, Scene b) { return false; }
+            public override bool Equals(object other) { return other is Scene; }
+            public override int GetHashCode() { return 0; }
+        }
     }
     public static partial class Application { public static string dataPath; }
     public partial class GUIStyle { public static GUIStyle none; }
@@ -113,6 +127,7 @@ namespace UnityEditor
         public static void RegisterCreatedObjectUndo(Object objectToUndo, string name) { }
         public static void SetTransformParent(Transform transform, Transform newParent, string name) { }
         public static void CollapseUndoOperations(int groupIndex) { }
+        public static void RevertAllDownToGroup(int groupIndex) { }
     }
     public partial class SerializedObject
     {
