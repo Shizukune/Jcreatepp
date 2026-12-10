@@ -5,6 +5,7 @@
         "Jcreatepp.Editor",
         "Jcreatepp.Editor.Preview",
         "Jcreatepp.Editor.Core",
+        "ClusterVR.CreatorKit.Item",
         "ClusterVR.CreatorKit.Item.Implements"
     ],
     "includePlatforms": [
