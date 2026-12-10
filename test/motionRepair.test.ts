@@ -401,3 +401,19 @@ test('overlap repair rejects stale IDs and new frame conflicts without editing',
     assert.match(blocked.error, /メモ/);
   }
 });
+
+test('overlap repair ignores rotation inside a disabled condition', () => {
+  const fixed = b('jcreatepp_set_rotation', { inputs: xyz(0, 1, 0) });
+  const condition = b('jcreatepp_if', { inputs: { CONDITION: bool(true) }, stmts: { DO: [fixed] } });
+  const clickEvent = click([]);
+  const dropped = frame([spin()]);
+  const ws = loadWorkspace(workspace(clickEvent, frame([condition]), dropped));
+  const parent = ws.getBlockById(condition.id)!;
+  parent.setDisabledReason(true, 'test');
+  assert.equal(prepareMotionRepair(ws, dropped.id, 'start', clickEvent.id).ok, true);
+
+  parent.setDisabledReason(false, 'test');
+  const blocked = prepareMotionRepair(ws, dropped.id, 'start', clickEvent.id);
+  assert.equal(blocked.ok, false);
+  if (!blocked.ok) assert.equal(blocked.blockId, fixed.id);
+});

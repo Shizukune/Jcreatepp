@@ -160,7 +160,9 @@ export function blockRuns(block: Blockly.Block): boolean {
  * would be one block's move only.
  */
 export function motionConflicts(workspace: Blockly.Workspace, ignored = new Set<string>()) {
-  const allBlocks = workspace.getAllBlocks(false).filter(b => b.isEnabled() && !ignored.has(b.id));
+  const allBlocks = workspace.getAllBlocks(false).filter(
+    b => b.isEnabled() && !b.getInheritedDisabled() && !ignored.has(b.id),
+  );
   const conflicts: { block: Blockly.Block; key: string; message: string }[] = [];
   for (const channel of ['position', 'rotation'] as Channel[]) {
     const writers = allBlocks.filter((b) => blockRuns(b) && channelsWrittenBy(b.type).includes(channel));

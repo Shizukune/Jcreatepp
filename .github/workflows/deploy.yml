@@ -45,6 +45,7 @@ jobs:
         run: npm run build
 
       - name: Test Jcreate++ app in Chrome
+        timeout-minutes: 3
         run: |
           export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
           node test/overlap-browser.cjs
