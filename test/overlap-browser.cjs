@@ -9,8 +9,8 @@ const { pathToFileURL } = require('node:url');
 const root = path.resolve(__dirname, '..');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function until(read, label) {
-  for (let attempt = 0; attempt < 100; attempt++) {
+async function until(read, label, attempts = 100) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     const value = await read();
     if (value) return value;
     await delay(50);
@@ -28,7 +28,10 @@ async function run() {
   const chrome = spawn(chromePath, [
     '--headless', '--disable-gpu', '--disable-background-networking', '--no-first-run',
     '--window-size=1500,950', '--remote-debugging-port=0', '--user-data-dir=' + profile, page,
-  ], { windowsHide: true, stdio: 'ignore' });
+  ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  let chromeErrors = '';
+  chrome.stderr.setEncoding('utf8');
+  chrome.stderr.on('data', chunk => { chromeErrors = (chromeErrors + chunk).slice(-6000); });
   const exited = new Promise(resolve => chrome.once('exit', resolve));
   let launchError;
   chrome.on('error', error => { launchError = error; });
@@ -37,9 +40,11 @@ async function run() {
   try {
     const port = await until(async () => {
       if (launchError) throw launchError;
+      if (chrome.exitCode !== null || chrome.signalCode !== null)
+        throw new Error('Chrome exited during startup (' + (chrome.exitCode ?? chrome.signalCode) + ').');
       const info = await fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
       return info.split(/\r?\n/)[0];
-    }, 'Chrome');
+    }, 'Chrome', 400);
     const targets = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
     socket = new WebSocket(targets.find(target => target.type === 'page').webSocketDebuggerUrl);
     await new Promise((resolve, reject) => {
@@ -234,6 +239,9 @@ async function run() {
     await delay(100);
     assert.equal(await evaluate(proposal), false, 'the far edge of a wide block is not its leading header');
     console.log('Overlap checks passed: native drag, wider tolerance, dismissal, zoom/pan, layout and Undo/Redo, preview and conflict navigation.');
+  } catch (error) {
+    if (chromeErrors) console.error(chromeErrors.trim());
+    throw error;
   } finally {
     if (socket?.readyState === WebSocket.OPEN) {
       send('Browser.close', {}).catch(() => {});
