@@ -1,14 +1,16 @@
 import * as Blockly from 'blockly/core';
 import { javascriptGenerator } from 'blockly/javascript';
-import { isContextAllowed } from './context';
+import { eventLabel, isContextAllowed, isEventBlock, UNIQUE_EVENT_BLOCK_TYPES, type EventContext } from './context';
 import { blockLabel, placementCode } from './placement';
 import { workspaceToProgram } from '../generators/jcreatepp';
 import { usedNames } from '../parts/insert';
 import { motionConflicts } from '../validator';
 
-const interact = 'jcreatepp_on_interact';
+const startEvent = 'jcreatepp_on_start';
 const update = 'jcreatepp_on_update';
-export const triggerEvents = new Set([interact, 'jcreatepp_on_receive', 'jcreatepp_on_collide', 'jcreatepp_on_grab_start', 'jcreatepp_on_grab_end', 'jcreatepp_on_start']);
+export function isMotionTrigger(type: string): type is Exclude<EventContext, typeof update> {
+  return isEventBlock(type) && type !== update;
+}
 const supported = new Set(['jcreatepp_continuous_rotation', 'jcreatepp_oscillate']);
 export type MotionMode = 'start' | 'toggle';
 export type MotionIssue = { id: string; reason: string };
@@ -21,7 +23,7 @@ type Scan = { runs: MotionRun[]; issues: MotionIssue[] };
 type State = ReturnType<typeof Blockly.serialization.workspaces.save>;
 type Repair = { ok: true; before: State; after: State; guardId?: string } | { ok: false; error: string; blockId?: string };
 
-function safeInputs(block: Blockly.Block, eventType: Parameters<typeof isContextAllowed>[1]): boolean {
+function safeInputs(block: Blockly.Block, eventType: EventContext): boolean {
   return block.inputList.every(input => {
     const value = input.connection?.targetBlock();
     return !value || (value.isEnabled() && isContextAllowed(value.type, eventType) &&
@@ -29,19 +31,24 @@ function safeInputs(block: Blockly.Block, eventType: Parameters<typeof isContext
   });
 }
 
-function scan(ws: Blockly.Workspace, eventId: string): Scan {
-  const tops = ws.getTopBlocks(false);
-  const clicks = tops.filter(b => b.id === eventId && triggerEvents.has(b.type));
-  const updates = tops.filter(b => b.type === update);
+function duplicateEvent(tops: Blockly.Block[], eventType: EventContext, id: string) {
+  return UNIQUE_EVENT_BLOCK_TYPES.includes(eventType) && tops.find(b => b.type === eventType && b.id !== id);
+}
+
+function scan(ws: Blockly.Workspace, trigger: Blockly.Block): Scan {
   const runs: MotionRun[] = [];
   const issues: MotionIssue[] = [];
+  const eventType = trigger.type;
+  if (!isMotionTrigger(eventType) || !trigger.isEnabled()) return { runs, issues };
+  const tops = ws.getTopBlocks(false);
+  const updates = tops.filter(b => b.type === update);
   const eligible = new Set<string>();
-  const blocked = clicks.length !== 1 || (clicks[0]?.type !== 'jcreatepp_on_receive' && tops.filter(b => b.type === clicks[0]?.type).length !== 1) || updates.length > 1 || updates.some(b => !b.isEnabled());
+  const blocked = duplicateEvent(tops, eventType, trigger.id) || updates.length > 1 || updates.some(b => !b.isEnabled());
 
-  function visit(container: Blockly.Block, allowTrueIf: boolean, eventType: Parameters<typeof isContextAllowed>[1]) {
+  function visit(container: Blockly.Block, allowTrueIf: boolean, context: EventContext) {
     let run: MotionRun = [];
     for (let b = container.getInputTargetBlock('DO'); b; b = b.getNextBlock()) {
-      if (b.isEnabled() && supported.has(b.type) && !b.data && safeInputs(b, eventType)) {
+      if (b.isEnabled() && supported.has(b.type) && !b.data && safeInputs(b, context)) {
         if (!run.length) runs.push(run);
         run.push(b);
         eligible.add(b.id);
@@ -50,29 +57,26 @@ function scan(ws: Blockly.Workspace, eventId: string): Scan {
         const condition = b.getInputTargetBlock('CONDITION');
         if (allowTrueIf && b.isEnabled() && b.type === 'jcreatepp_if' &&
             condition?.isEnabled() && condition.type === 'jcreatepp_bool_literal' &&
-            condition.getFieldValue('VALUE') === 'true') visit(b, false, eventType);
+            condition.getFieldValue('VALUE') === 'true') visit(b, false, context);
       }
     }
   }
 
-  for (const click of clicks) {
-    if (!click.isEnabled()) continue;
-    if (!blocked) visit(click, true, click.type as Parameters<typeof isContextAllowed>[1]);
-    for (const b of click.getDescendants(false)) {
-      if (!b.isEnabled() || b.getInheritedDisabled() || eligible.has(b.id) ||
-          placementCode(b.type) !== 'every-frame-only') continue;
-      let reason: string;
-      if (blocked) {
-        reason = 'イベントと毎フレームのブロックを確認してください。毎フレームは有効なものを1つまでにすると提案を使えます。';
-      } else if (!supported.has(b.type)) {
-        reason = 'この動作は毎フレームで使います。イベントでフラグをオンにし、毎フレームでフラグを確認してください。';
-      } else if (!safeInputs(b, click.type as Parameters<typeof isContextAllowed>[1])) {
-        reason = 'この動作の入力をそのまま毎フレームへ移せません。入力のブロックを確認してください。';
-      } else {
-        reason = 'この条件や手順は元のイベントに残す必要があります。動かし始める場所でフラグをオンにし、毎フレームでそのフラグを確認する構成を検討してください。';
-      }
-      issues.push({ id: b.id, reason });
+  if (!blocked) visit(trigger, true, eventType);
+  for (const b of trigger.getDescendants(false)) {
+    if (!b.isEnabled() || b.getInheritedDisabled() || eligible.has(b.id) ||
+        placementCode(b.type) !== 'every-frame-only') continue;
+    let reason: string;
+    if (blocked) {
+      reason = 'イベントと毎フレームのブロックを確認してください。毎フレームは有効なものを1つまでにすると提案を使えます。';
+    } else if (!supported.has(b.type)) {
+      reason = 'この動作は毎フレームで使います。イベントでフラグをオンにし、毎フレームでフラグを確認してください。';
+    } else if (!safeInputs(b, eventType)) {
+      reason = 'この動作の入力をそのまま毎フレームへ移せません。入力のブロックを確認してください。';
+    } else {
+      reason = 'この条件や手順は元のイベントに残す必要があります。動かし始める場所でフラグをオンにし、毎フレームでそのフラグを確認する構成を検討してください。';
     }
+    issues.push({ id: b.id, reason });
   }
   return { runs, issues };
 }
@@ -80,8 +84,8 @@ function scan(ws: Blockly.Workspace, eventId: string): Scan {
 export function inspectMotion(ws: Blockly.Workspace): { suggestions: MotionSuggestion[]; issues: MotionIssue[] } {
   const suggestions: MotionSuggestion[] = [];
   const issues: MotionIssue[] = [];
-  for (const event of ws.getTopBlocks(false).filter(b => triggerEvents.has(b.type))) {
-    const { runs, issues: eventIssues } = scan(ws, event.id);
+  for (const event of ws.getTopBlocks(false).filter(b => isMotionTrigger(b.type))) {
+    const { runs, issues: eventIssues } = scan(ws, event);
     issues.push(...eventIssues);
     if (!runs.length) continue;
     const id = runs[0][0].id;
@@ -89,7 +93,10 @@ export function inspectMotion(ws: Blockly.Workspace): { suggestions: MotionSugge
       const repair = prepareMotionRepair(ws, id, mode);
       return repair.ok ? null : { id: repair.blockId ?? id, reason: repair.error };
     };
-    suggestions.push({ id, label: runs.flat().map(b => blockLabel(b.type)).join('・'), start: check('start'), toggle: check('toggle') });
+    const trigger = event.type === 'jcreatepp_on_receive'
+      ? `メッセージ「${event.getFieldValue('MESSAGE')}」を受信` : eventLabel(event.type);
+    const actions = runs.flat().map(b => blockLabel(b.type)).join('・');
+    suggestions.push({ id, label: `${trigger} → ${actions}`, start: check('start'), toggle: event.type === startEvent ? null : check('toggle') });
   }
   return { suggestions, issues };
 }
@@ -142,15 +149,15 @@ export const CONTINUATION_TEMPLATE = 'jcreatepp.template.continuation';
 
 function eventPair(ws: Blockly.Workspace, clickId: string, frameId: string) {
   const tops = ws.getTopBlocks(false);
-  const clicks = tops.filter(b => triggerEvents.has(b.type));
   const frames = tops.filter(b => b.type === update);
   const source = frames.find(b => b.id === frameId);
-  const click = clicks.find(b => b.id === clickId);
+  const click = tops.find(b => b.id === clickId);
   const fail = (error: string, blockId: string) => ({ ok: false as const, error, blockId });
-  if (!source || !click)
+  if (!source || !click || !isMotionTrigger(click.type))
     return fail('対象のイベントを確認できませんでした。もう一度重ねてください。', source ? clickId : frameId);
-  if (click.type !== 'jcreatepp_on_receive' && clicks.filter(b => b.type === click.type).length !== 1)
-    return fail('同じ種類のイベントが複数あります。使うイベントを確認してください。', clicks.find(b => b !== click && b.type === click.type)!.id);
+  const duplicate = duplicateEvent(tops, click.type, click.id);
+  if (duplicate)
+    return fail('同じ種類のイベントが複数あります。使うイベントを確認してください。', duplicate.id);
   if (!click.isEnabled())
     return fail('イベントが無効です。有効にしてから重ねてください。', clickId);
   if (frames.length > 2)
@@ -200,8 +207,10 @@ export function prepareMotionRepair(ws: Blockly.Workspace, id: string, mode: Mot
     Blockly.serialization.workspaces.load(before, scratch);
     const pair = clickId ? eventPair(scratch, clickId, id) : null;
     if (pair && !pair.ok) return pair;
-    const event = scratch.getBlockById(id)?.getRootBlock();
-    const runs = clickId || !event ? [] : scan(scratch, event.id).runs;
+    const event = pair?.click ?? scratch.getBlockById(id)?.getRootBlock();
+    if (mode === 'toggle' && event?.type === startEvent)
+      return { ok: false, error: '開始時は一度だけ実行されます。「イベントで開始」を選んでください。', blockId: event.id };
+    const runs = pair || !event ? [] : scan(scratch, event).runs;
     if (!pair && runs[0]?.[0]?.id !== id)
       return { ok: false, error: '組み方の提案を更新しました。対象を選び直してください。' };
 

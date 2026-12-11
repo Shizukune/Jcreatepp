@@ -239,6 +239,23 @@ async function run() {
     await until(() => evaluate('wideFrame.getRelativeToSurfaceXY().y !== 180'), 'the wide event drop');
     await delay(100);
     assert.equal(await evaluate(proposal), false, 'the far edge of a wide block is not its leading header');
+    await evaluate(`(() => {
+      overlapTest.reset(); workspace.setScale(1); workspace.scroll(0,0);
+      overlapTest.click.dispose();
+      overlapTest.click = Blockly.serialization.blocks.append({
+        type:'jcreatepp_on_receive',fields:{MESSAGE:'open'},x:80,y:80,
+      },workspace);
+      window.receiveFrame = Blockly.serialization.blocks.append({
+        type:'jcreatepp_on_update',x:450,y:180,
+        inputs:{DO:{block:{type:'jcreatepp_continuous_rotation'}}},
+      },workspace);
+    })()`);
+    await delay(100);
+    await drag(await evaluate('overlapTest.points(receiveFrame, 0, 50)'));
+    await until(() => evaluate("!!overlapTest.button('イベントで開始（おすすめ）')"), 'a receive-triggered proposal');
+    await evaluate("overlapTest.button('イベントで開始（おすすめ）').click()");
+    assert.equal(await evaluate(`workspace.getBlockById(overlapTest.click.id).getInputTargetBlock('DO').type`),
+      'jcreatepp_set_flag');
     console.log('Overlap checks passed: native drag, wider tolerance, dismissal, zoom/pan, layout and Undo/Redo, preview and conflict navigation.');
   } catch (error) {
     if (chromeErrors) console.error(chromeErrors.trim());

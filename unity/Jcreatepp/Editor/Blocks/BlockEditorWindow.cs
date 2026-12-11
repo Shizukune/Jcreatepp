@@ -29,7 +29,7 @@ namespace Jcreatepp.Editor.Blocks
         const string SaveFolder = "Assets/Jcreatepp Scripts";
         bool quickStart;
         string introMoveId = "";
-        bool motionCardVisible;
+        string motionCardId = "";
         bool overlapCardVisible;
         CoreHost.AddPartResult overlapStart, overlapToggle;
         string overlapFrameId = "";
@@ -1285,7 +1285,8 @@ namespace Jcreatepp.Editor.Blocks
             }
             DrawLayout(canvasLayout, pan, dragging == null, true);
             overlapCardVisible = false;
-            motionCardVisible = dragging == null && DrawMotionCard(local);
+            motionCardId = "";
+            if (dragging == null) DrawMotionCard(local);
 
             if (dragging != null && target != null && e.type == EventType.Repaint) DrawTarget(target);
 
@@ -2197,7 +2198,8 @@ namespace Jcreatepp.Editor.Blocks
             EditorGUILayout.LabelField("このイベントをきっかけに動き始めますか？", EditorStyles.wordWrappedLabel);
             EditorGUILayout.HelpBox("組み替えると、イベントが起きるまで動きは止まっています。", MessageType.Info);
             DrawEventOverlapChoice(overlapStart, "イベントで開始（おすすめ）");
-            if (overlapToggle.Ok || overlapStart.Ok || overlapToggle.Error != overlapStart.Error || overlapToggle.BlockId != overlapStart.BlockId)
+            if (!IsStartupTrigger(ws.Find(overlapTriggerId)) &&
+                (overlapToggle.Ok || overlapStart.Ok || overlapToggle.Error != overlapStart.Error || overlapToggle.BlockId != overlapStart.BlockId))
                 DrawEventOverlapChoice(overlapToggle, "イベントで開始・停止");
             if (GUILayout.Button(EventOverlapDismissLabel())) DismissEventOverlap();
             EditorGUILayout.EndVertical();
@@ -2247,7 +2249,7 @@ namespace Jcreatepp.Editor.Blocks
                 LoadMissingShapes(next);
                 PlaceRepairedFrame(next, repair.GuardId);
                 ws = next;
-                Commit("クリックから続く動きに組み替え");
+                Commit("イベントから続く動きに組み替え");
                 notice = "イベント時にフラグを設定し、毎フレームで動きを続ける形にしました。";
                 Reveal(repair.GuardId);
             }
@@ -2301,12 +2303,12 @@ namespace Jcreatepp.Editor.Blocks
         void DrawMotionSuggestions()
         {
             if (!HasMotionSuggestions()) return;
-            if (motionCardVisible && result.MotionIssues.Count == 0) return;
+            if (motionCardId != "" && result.MotionSuggestions.Count == 1 && result.MotionIssues.Count == 0) return;
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
             EditorGUILayout.LabelField("イベントの後も動かしますか？", EditorStyles.wordWrappedLabel);
             foreach (var suggestion in result.MotionSuggestions)
             {
-                if (motionCardVisible) continue;
+                if (motionCardId == suggestion.Id) continue;
                 EditorGUILayout.LabelField(suggestion.Label, EditorStyles.wordWrappedLabel);
                 EditorGUILayout.HelpBox("続く動きを毎フレームにまとめます。条件の判定やほかの動作は元のイベントで行います。", MessageType.Info);
                 if (suggestion.Start != null) DrawMotionIssue(suggestion.Start);
@@ -2315,6 +2317,7 @@ namespace Jcreatepp.Editor.Blocks
                     ApplyMotionSuggestion(suggestion.Id, false);
                     GUIUtility.ExitGUI();
                 }
+                if (IsStartupTrigger(ws.Find(suggestion.Id))) continue;
                 if (suggestion.Toggle != null)
                 {
                     if (suggestion.Start == null || suggestion.Start.Reason != suggestion.Toggle.Reason || suggestion.Start.Id != suggestion.Toggle.Id)
@@ -2332,39 +2335,45 @@ namespace Jcreatepp.Editor.Blocks
             EditorGUILayout.EndVertical();
         }
 
-        bool DrawMotionCard(Rect canvas)
+        static bool IsStartupTrigger(BlockNode node)
         {
-            var eventOverlap = overlapStart != null && overlapStart.Ok && overlapToggle.Ok;
-            if (!eventOverlap && (!HasMotionSuggestions() || result.MotionSuggestions.Count != 1)) return false;
-            var suggestion = eventOverlap ? null : result.MotionSuggestions[0];
-            if (suggestion != null && (suggestion.Start != null || suggestion.Toggle != null)) return false;
+            return node != null && node.Root.Type == "jcreatepp_on_start";
+        }
+
+        void DrawMotionCard(Rect canvas)
+        {
+            var startsOnce = overlapStart != null && IsStartupTrigger(ws.Find(overlapTriggerId));
+            var eventOverlap = overlapStart != null && overlapStart.Ok && (startsOnce || overlapToggle.Ok);
+            CoreHost.MotionSuggestion suggestion = null;
+            if (!eventOverlap)
+            {
+                if (!HasMotionSuggestions()) return;
+                var selected = Selected();
+                var selectedRoot = selected == null ? null : selected.Root;
+                foreach (var candidate in result.MotionSuggestions)
+                {
+                    if (candidate.Start != null || candidate.Toggle != null) continue;
+                    var candidateNode = ws.Find(candidate.Id);
+                    BlockBox candidateBox;
+                    if (candidateNode == null || !canvasLayout.ByNode.TryGetValue(candidateNode, out candidateBox) ||
+                        !Overlaps(canvas, ToRect(candidateBox.Box, pan))) continue;
+                    if (suggestion == null) suggestion = candidate;
+                    if (candidateNode.Root != selectedRoot) continue;
+                    suggestion = candidate;
+                    break;
+                }
+                if (suggestion == null) return;
+            }
             var node = ws.Find(eventOverlap ? overlapFrameId : suggestion.Id);
             BlockBox anchor;
-            if (node == null || !canvasLayout.ByNode.TryGetValue(node, out anchor)) return false;
-            var box = anchor.Box;
-            var x = box.X + pan.x;
-            var y = box.Y + pan.y;
-            if (x + box.W < 0 || x > canvas.width || y + box.H < 0 || y > canvas.height) return false;
+            if (node == null || !canvasLayout.ByNode.TryGetValue(node, out anchor)) return;
+            if (!eventOverlap) startsOnce = IsStartupTrigger(node);
+            var bounds = ToRect(anchor.Box, pan);
+            if (!Overlaps(canvas, bounds)) return;
 
-            const float width = 312, gap = 10;
-            var height = eventOverlap ? 158f : 116f;
-            var alignedX = Mathf.Clamp(x, gap, Math.Max(gap, canvas.width - width - gap));
-            var alignedY = Mathf.Clamp(y, gap, Math.Max(gap, canvas.height - height - gap));
-            var nearby = new[]
-            {
-                new Rect(x + box.W + gap, alignedY, width, height),
-                new Rect(x - width - gap, alignedY, width, height),
-                new Rect(alignedX, y + box.H + gap, width, height),
-                new Rect(alignedX, y - height - gap, width, height)
-            };
-            var card = new Rect();
-            foreach (var option in nearby)
-            {
-                if (!CanPlaceMotionCard(option, canvas)) continue;
-                card = option;
-                break;
-            }
-            if (card.width == 0) return false;
+            var card = PositionMotionCard(canvas, bounds, eventOverlap, startsOnce);
+            if (card.width == 0) return;
+            var width = card.width;
             var cardX = card.x;
             var cardY = card.y;
             EditorGUI.DrawRect(card, CanvasColour);
@@ -2376,8 +2385,8 @@ namespace Jcreatepp.Editor.Blocks
                 EditorStyles.wordWrappedMiniLabel);
             var buttonY = cardY + (eventOverlap ? 75 : 56);
             var start = GUI.Button(new Rect(cardX + 10, buttonY, width - 20, 23), "イベントで開始（おすすめ）");
-            var toggle = GUI.Button(new Rect(cardX + 10, buttonY + 27, width - 20, 23), "イベントで開始・停止");
-            if (eventOverlap && GUI.Button(new Rect(cardX + 10, buttonY + 54, width - 20, 23), EventOverlapDismissLabel()))
+            var toggle = !startsOnce && GUI.Button(new Rect(cardX + 10, buttonY + 27, width - 20, 23), "イベントで開始・停止");
+            if (eventOverlap && GUI.Button(new Rect(cardX + 10, buttonY + (startsOnce ? 27 : 54), width - 20, 23), EventOverlapDismissLabel()))
                 DismissEventOverlap();
             if (start || toggle)
             {
@@ -2388,7 +2397,40 @@ namespace Jcreatepp.Editor.Blocks
             var e = Event.current;
             if ((e.type == EventType.MouseDown || e.type == EventType.ScrollWheel) && card.Contains(e.mousePosition)) e.Use();
             overlapCardVisible = eventOverlap;
-            return !eventOverlap;
+            if (!eventOverlap) motionCardId = suggestion.Id;
+        }
+
+        Rect PositionMotionCard(Rect canvas, Rect bounds, bool eventOverlap, bool startsOnce)
+        {
+            const float gap = 10f;
+            var width = Math.Min(312f, canvas.width - 2 * gap);
+            var height = (eventOverlap ? 158f : 116f) - (startsOnce ? 27f : 0f);
+            if (width < 160f || height > canvas.height - 2 * gap) return new Rect();
+            var alignedX = Mathf.Clamp(bounds.x, gap, canvas.width - width - gap);
+            var alignedY = Mathf.Clamp(bounds.y, gap, canvas.height - height - gap);
+            var nearby = new[]
+            {
+                new Rect(alignedX, bounds.y + bounds.height + gap, width, height),
+                new Rect(bounds.x + bounds.width + gap, alignedY, width, height),
+                new Rect(bounds.x - width - gap, alignedY, width, height),
+                new Rect(alignedX, bounds.y - height - gap, width, height)
+            };
+            foreach (var option in nearby)
+                if (CanPlaceMotionCard(option, canvas)) return option;
+            foreach (var option in nearby)
+            {
+                var x = Mathf.Clamp(option.x, gap, canvas.width - width - gap);
+                var y = Mathf.Clamp(option.y, gap, canvas.height - height - gap);
+                var clamped = new Rect(x, y, width, height);
+                if (!Overlaps(clamped, bounds)) return clamped;
+            }
+            return new Rect();
+        }
+
+        static bool Overlaps(Rect a, Rect b)
+        {
+            return a.x < b.x + b.width && a.x + a.width > b.x &&
+                a.y < b.y + b.height && a.y + a.height > b.y;
         }
 
         bool CanPlaceMotionCard(Rect card, Rect canvas)
@@ -2398,8 +2440,7 @@ namespace Jcreatepp.Editor.Blocks
             foreach (var block in canvasLayout.Blocks)
             {
                 var bounds = ToRect(block.Box, pan);
-                if (card.x < bounds.x + bounds.width && card.x + card.width > bounds.x &&
-                    card.y < bounds.y + bounds.height && card.y + card.height > bounds.y) return false;
+                if (Overlaps(card, bounds)) return false;
             }
             return true;
         }
@@ -2425,8 +2466,8 @@ namespace Jcreatepp.Editor.Blocks
             ws = next;
             Commit("継続動作の組み方を変更");
             notice = toggle
-                ? "クリックで動作をオン・オフに切り替え、オンの間は毎フレーム動くように組み替えました。"
-                : "クリックで動作をオンにし、オンの間は毎フレーム動くように組み替えました。";
+                ? "イベントで動作をオン・オフに切り替え、オンの間は毎フレーム動くように組み替えました。"
+                : "イベントで動作をオンにし、オンの間は毎フレーム動くように組み替えました。";
             Reveal(blockId);
         }
 

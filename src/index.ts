@@ -390,13 +390,15 @@ function drawMotionAssist() {
   motionAssist.hidden = !suggestions.length && !issues.length && !conflicts.length && !motionNotice && !overlap && !emptyGuard;
   if (overlap) {
     const candidate = overlap;
-    const isClick = ws.getBlockById(candidate.clickId)?.type === 'jcreatepp_on_interact';
+    const triggerType = ws.getBlockById(candidate.clickId)?.type;
+    const isClick = triggerType === 'jcreatepp_on_interact';
     const heading = document.createElement('strong');
     heading.textContent = isClick ? 'クリックをきっかけに動き始めますか？' : 'このイベントをきっかけに動き始めますか？';
     const hint = document.createElement('p');
     hint.textContent = isClick ? '組み替えると、この動きはクリックするまで止まっています。' : '組み替えると、イベントが起きるまで動きは止まっています。';
     motionAssist.append(heading, hint);
     for (const mode of ['start', 'toggle'] as const) {
+      if (mode === 'toggle' && triggerType === 'jcreatepp_on_start') continue;
       const plan = candidate[mode];
       if (!plan.ok) {
         if (mode === 'start' || candidate.start.ok || candidate.start.error !== plan.error || candidate.start.blockId !== plan.blockId)
@@ -459,7 +461,9 @@ function drawMotionAssist() {
     const show = document.createElement('button');
     show.textContent = 'ブロックを見る';
     show.addEventListener('click', () => ws.centerOnBlock(suggestion.id));
+    const triggerType = ws.getBlockById(suggestion.id)?.getRootBlock().type;
     for (const [mode, caption] of [['start', 'クリックで開始（おすすめ）'], ['toggle', 'クリックで開始・停止']] as const) {
+      if (mode === 'toggle' && triggerType === 'jcreatepp_on_start') continue;
       const issue = suggestion[mode];
       if (issue) {
         if (mode === 'start' || !suggestion.start || suggestion.start.reason !== issue.reason || suggestion.start.id !== issue.id)
@@ -467,8 +471,7 @@ function drawMotionAssist() {
         continue;
       }
       const button = document.createElement('button');
-      const isClick = ws.getBlockById(suggestion.id)?.getRootBlock().type === 'jcreatepp_on_interact';
-      button.textContent = isClick ? caption : (mode === 'start' ? 'イベントで開始（おすすめ）' : 'イベントで開始・停止');
+      button.textContent = triggerType === 'jcreatepp_on_interact' ? caption : (mode === 'start' ? 'イベントで開始（おすすめ）' : 'イベントで開始・停止');
       button.addEventListener('click', () => {
         if (JSON.stringify(Blockly.serialization.workspaces.save(ws)) !== snapshot) {
           motionNotice = 'ブロックが変わったため、提案を更新しました。';

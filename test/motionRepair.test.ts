@@ -50,6 +50,53 @@ test('receive motion preserves other message events and rejects event-only input
   assert.equal(ws.getBlockById(other.id)?.getFieldValue('MESSAGE'), 'close');
 });
 
+test('receive suggestions identify each message and toggle only on the selected message', () => {
+  const action = spin();
+  const otherAction = sway();
+  const event = onEvent('jcreatepp_on_receive', [action], { MESSAGE: 'open' });
+  const other = onEvent('jcreatepp_on_receive', [otherAction], { MESSAGE: 'close' });
+  const ws = loadWorkspace(workspace(event, other));
+  assert.deepEqual(motionSuggestions(ws).map(s => s.label.split(' → ')[0]), [
+    'メッセージ「open」を受信', 'メッセージ「close」を受信',
+  ]);
+  const repair = prepareMotionRepair(ws, action.id, 'toggle');
+  assert.ok(repair.ok, repair.ok ? undefined : repair.error);
+  const updated = loadWorkspace(repair.after);
+  assert.equal(updated.getBlockById(otherAction.id)?.getRootBlock().id, other.id);
+  const remaining = prepareMotionRepair(updated, otherAction.id, 'start');
+  assert.ok(remaining.ok, remaining.ok ? undefined : remaining.error);
+  const runner = createRunner(generateCode(remaining.after));
+  const angle = () => runner.item.rotation.createEulerAngles().y;
+  runner.start();
+  runner.advance(0.2);
+  assert.equal(angle(), 0);
+  runner.receive('close');
+  runner.advance(0.2);
+  assert.equal(angle(), 0);
+  runner.receive('open');
+  runner.advance(0.2);
+  const moving = angle();
+  assert.notEqual(moving, 0);
+  runner.receive('open');
+  runner.advance(0.2);
+  assert.equal(angle(), moving);
+});
+
+test('startup motion starts once and cannot offer start/stop', () => {
+  const action = spin();
+  const event = onEvent('jcreatepp_on_start', [action]);
+  const update = frame([]);
+  const ws = loadWorkspace(workspace(event, update));
+  assert.equal(motionSuggestions(ws)[0].toggle, null);
+  assert.equal(prepareMotionRepair(ws, action.id, 'toggle').ok, false);
+  assert.equal(prepareMotionRepair(ws, update.id, 'toggle', event.id).ok, false);
+  const { after } = plan(ws, 'start');
+  const runner = createRunner(generateCode(after));
+  runner.start();
+  runner.advance(0.2);
+  assert.notEqual(runner.item.rotation.createEulerAngles().y, 0);
+});
+
 function plan(ws: Blockly.Workspace, mode: MotionMode) {
   const candidate = motionSuggestions(ws)[0];
   assert.ok(candidate);

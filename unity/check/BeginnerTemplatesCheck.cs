@@ -39,6 +39,13 @@ class BeginnerTemplatesCheck
             (bool)canPlace.Invoke(cardWindow, new object[] { new Rect(700, 90, 312, 116), canvas }) ||
             !(bool)canPlace.Invoke(cardWindow, new object[] { new Rect(450, 90, 312, 116), canvas }))
             throw new Exception("motion card must fit the canvas and avoid all blocks");
+        var position = type.GetMethod("PositionMotionCard", flags);
+        var narrowCanvas = new Rect(0, 0, 270, 400);
+        var wideBlock = new Rect(10, 30, 360, 40);
+        var narrowCard = (Rect)position.Invoke(cardWindow, new object[] { narrowCanvas, wideBlock, false, false });
+        if (narrowCard.width != 250 || narrowCard.y <= wideBlock.y + wideBlock.height ||
+            narrowCard.x + narrowCard.width > narrowCanvas.width)
+            throw new Exception("motion assist must fit below the target in a narrow canvas");
 
         var stalePreview = new Jcreatepp.Editor.Preview.PreviewPanel();
         var previewType = stalePreview.GetType();
