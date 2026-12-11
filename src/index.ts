@@ -390,10 +390,11 @@ function drawMotionAssist() {
   motionAssist.hidden = !suggestions.length && !issues.length && !conflicts.length && !motionNotice && !overlap && !emptyGuard;
   if (overlap) {
     const candidate = overlap;
+    const isClick = ws.getBlockById(candidate.clickId)?.type === 'jcreatepp_on_interact';
     const heading = document.createElement('strong');
-    heading.textContent = 'クリックをきっかけに動き始めますか？';
+    heading.textContent = isClick ? 'クリックをきっかけに動き始めますか？' : 'このイベントをきっかけに動き始めますか？';
     const hint = document.createElement('p');
-    hint.textContent = '組み替えると、この動きはクリックするまで止まっています。';
+    hint.textContent = isClick ? '組み替えると、この動きはクリックするまで止まっています。' : '組み替えると、イベントが起きるまで動きは止まっています。';
     motionAssist.append(heading, hint);
     for (const mode of ['start', 'toggle'] as const) {
       const plan = candidate[mode];
@@ -406,7 +407,7 @@ function drawMotionAssist() {
         continue;
       }
       const button = document.createElement('button');
-      button.textContent = mode === 'start' ? 'クリックで開始（おすすめ）' : 'クリックで開始・停止';
+      button.textContent = isClick ? (mode === 'start' ? 'クリックで開始（おすすめ）' : 'クリックで開始・停止') : (mode === 'start' ? 'イベントで開始（おすすめ）' : 'イベントで開始・停止');
       button.addEventListener('click', () => {
         overlap = null;
         try {
@@ -444,9 +445,9 @@ function drawMotionAssist() {
   if (!suggestions.length && !issues.length) return;
 
   const title = document.createElement('strong');
-  title.textContent = 'クリックした後も動かし続けますか？';
+  title.textContent = 'イベントの後も動かし続けますか？';
   const hint = document.createElement('p');
-  hint.textContent = 'このクリックで始める動きを、元の順番で毎フレームの末尾にまとめます。条件の判定やほかの動作はクリック時に行います。';
+  hint.textContent = '続く動きを毎フレームにまとめます。条件の判定やほかの動作は元のイベントで行います。';
   hint.hidden = suggestions.length === 0;
   motionAssist.append(title, hint);
   for (const suggestion of suggestions) {
@@ -466,7 +467,8 @@ function drawMotionAssist() {
         continue;
       }
       const button = document.createElement('button');
-      button.textContent = caption;
+      const isClick = ws.getBlockById(suggestion.id)?.getRootBlock().type === 'jcreatepp_on_interact';
+      button.textContent = isClick ? caption : (mode === 'start' ? 'イベントで開始（おすすめ）' : 'イベントで開始・停止');
       button.addEventListener('click', () => {
         if (JSON.stringify(Blockly.serialization.workspaces.save(ws)) !== snapshot) {
           motionNotice = 'ブロックが変わったため、提案を更新しました。';
@@ -477,8 +479,8 @@ function drawMotionAssist() {
             try {
               applyMotionRepair(ws, repaired.before, repaired.after);
               motionNotice = mode === 'start'
-                ? 'クリックで動作をオンにし、オンの間は毎フレーム動くように組み替えました。'
-                : 'クリックで動作をオン・オフに切り替え、オンの間は毎フレーム動くように組み替えました。';
+                ? 'イベントで動作をオンにし、オンの間は毎フレーム動くように組み替えました。'
+                : 'イベントで動作をオン・オフに切り替え、オンの間は毎フレーム動くように組み替えました。';
             } catch {
               motionNotice = '組み替えを適用できませんでした。';
             }

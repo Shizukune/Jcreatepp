@@ -1,4 +1,5 @@
 import * as Blockly from 'blockly/core';
+import { triggerEvents } from './motionRepair';
 
 type Bounds = { left: number; top: number; right: number; bottom: number };
 
@@ -38,7 +39,7 @@ export function overlappedClickEvent(ws: Blockly.WorkspaceSvg, id: string, drop:
     bottom: drop.y + connection.getOffsetInBlock().y,
   };
   const hits = ws.getTopBlocks(false).filter(block => {
-    if (block.type !== 'jcreatepp_on_interact' || !block.isEnabled() || block.isCollapsed()) return false;
+    if (!triggerEvents.has(block.type) || !block.isEnabled() || block.isCollapsed()) return false;
     const mouth = mouthOf(block);
     return mouth != null && headerInMouth(header, mouth);
   });

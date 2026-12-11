@@ -18,6 +18,38 @@ const sway = () => b('jcreatepp_oscillate', { fields: { AXIS: 'X' }, inputs: { S
 const motionSuggestions = (ws: Blockly.Workspace) => inspectMotion(ws).suggestions;
 const tick = () => new Promise(resolve => setTimeout(resolve, 20));
 
+for (const type of ['jcreatepp_on_receive', 'jcreatepp_on_collide', 'jcreatepp_on_grab_start', 'jcreatepp_on_grab_end', 'jcreatepp_on_start']) {
+  test(`motion assist supports ${type}`, () => {
+    const action = spin();
+    const event = onEvent(type, [action], type === 'jcreatepp_on_receive' ? { MESSAGE: 'open' } : undefined);
+    const ws = loadWorkspace(workspace(event));
+    const repair = prepareMotionRepair(ws, action.id, 'start');
+    assert.ok(repair.ok, repair.ok ? undefined : repair.error);
+    const result = loadWorkspace(repair.after);
+    assert.equal(result.getBlockById(event.id)?.getInputTargetBlock('DO')?.type, 'jcreatepp_set_flag');
+    assert.equal(result.getBlockById(action.id)?.getRootBlock().type, 'jcreatepp_on_update');
+  });
+  test(`event overlap supports ${type}`, () => {
+    const event = onEvent(type, [], type === 'jcreatepp_on_receive' ? { MESSAGE: 'open' } : undefined);
+    const update = frame([spin()]);
+    const ws = loadWorkspace(workspace(event, update));
+    const repair = prepareMotionRepair(ws, update.id, 'start', event.id);
+    assert.ok(repair.ok, repair.ok ? undefined : repair.error);
+    const result = loadWorkspace(repair.after);
+    assert.equal(result.getBlockById(event.id)?.getInputTargetBlock('DO')?.type, 'jcreatepp_set_flag');
+  });
+}
+
+test('receive motion preserves other message events and rejects event-only inputs', () => {
+  const unsafe = b('jcreatepp_continuous_rotation', { fields: { AXIS: 'Y' }, inputs: { SPEED: b('jcreatepp_message_value_number') } });
+  const event = onEvent('jcreatepp_on_receive', [unsafe], { MESSAGE: 'open' });
+  const other = onEvent('jcreatepp_on_receive', [], { MESSAGE: 'close' });
+  const ws = loadWorkspace(workspace(event, other));
+  assert.equal(inspectMotion(ws).suggestions.length, 0);
+  assert.ok(inspectMotion(ws).issues.some(issue => issue.id === unsafe.id));
+  assert.equal(ws.getBlockById(other.id)?.getFieldValue('MESSAGE'), 'close');
+});
+
 function plan(ws: Blockly.Workspace, mode: MotionMode) {
   const candidate = motionSuggestions(ws)[0];
   assert.ok(candidate);
