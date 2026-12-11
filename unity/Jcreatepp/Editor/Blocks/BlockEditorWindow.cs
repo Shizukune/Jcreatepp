@@ -2197,10 +2197,11 @@ namespace Jcreatepp.Editor.Blocks
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
             EditorGUILayout.LabelField("このイベントをきっかけに動き始めますか？", EditorStyles.wordWrappedLabel);
             EditorGUILayout.HelpBox("組み替えると、イベントが起きるまで動きは止まっています。", MessageType.Info);
-            DrawEventOverlapChoice(overlapStart, "イベントで開始（おすすめ）");
-            if (!IsStartupTrigger(ws.Find(overlapTriggerId)) &&
+            var trigger = ws.Find(overlapTriggerId);
+            DrawEventOverlapChoice(overlapStart, MotionChoiceLabel(trigger, false));
+            if (!IsStartupTrigger(trigger) &&
                 (overlapToggle.Ok || overlapStart.Ok || overlapToggle.Error != overlapStart.Error || overlapToggle.BlockId != overlapStart.BlockId))
-                DrawEventOverlapChoice(overlapToggle, "イベントで開始・停止");
+                DrawEventOverlapChoice(overlapToggle, MotionChoiceLabel(trigger, true));
             if (GUILayout.Button(EventOverlapDismissLabel())) DismissEventOverlap();
             EditorGUILayout.EndVertical();
         }
@@ -2309,21 +2310,22 @@ namespace Jcreatepp.Editor.Blocks
             foreach (var suggestion in result.MotionSuggestions)
             {
                 if (motionCardId == suggestion.Id) continue;
+                var trigger = ws.Find(suggestion.Id);
                 EditorGUILayout.LabelField(suggestion.Label, EditorStyles.wordWrappedLabel);
                 EditorGUILayout.HelpBox("続く動きを毎フレームにまとめます。条件の判定やほかの動作は元のイベントで行います。", MessageType.Info);
                 if (suggestion.Start != null) DrawMotionIssue(suggestion.Start);
-                else if (GUILayout.Button("イベントで開始（おすすめ）", GUILayout.Height(25)))
+                else if (GUILayout.Button(MotionChoiceLabel(trigger, false), GUILayout.Height(25)))
                 {
                     ApplyMotionSuggestion(suggestion.Id, false);
                     GUIUtility.ExitGUI();
                 }
-                if (IsStartupTrigger(ws.Find(suggestion.Id))) continue;
+                if (IsStartupTrigger(trigger)) continue;
                 if (suggestion.Toggle != null)
                 {
                     if (suggestion.Start == null || suggestion.Start.Reason != suggestion.Toggle.Reason || suggestion.Start.Id != suggestion.Toggle.Id)
                         DrawMotionIssue(suggestion.Toggle);
                 }
-                else if (GUILayout.Button("イベントで開始・停止"))
+                else if (GUILayout.Button(MotionChoiceLabel(trigger, true)))
                 {
                     ApplyMotionSuggestion(suggestion.Id, true);
                     GUIUtility.ExitGUI();
@@ -2338,6 +2340,13 @@ namespace Jcreatepp.Editor.Blocks
         static bool IsStartupTrigger(BlockNode node)
         {
             return node != null && node.Root.Type == "jcreatepp_on_start";
+        }
+
+        static string MotionChoiceLabel(BlockNode node, bool toggle)
+        {
+            var isInteract = node != null && node.Root.Type == "jcreatepp_on_interact";
+            var label = toggle ? "イベントで開始・停止" : "イベントで開始";
+            return toggle == isInteract ? label + "（おすすめ）" : label;
         }
 
         void DrawMotionCard(Rect canvas)
@@ -2384,8 +2393,9 @@ namespace Jcreatepp.Editor.Blocks
                 eventOverlap ? "組み替えると、イベントが起きるまで動きは止まっています。" : "続く動きを毎フレームにまとめます。",
                 EditorStyles.wordWrappedMiniLabel);
             var buttonY = cardY + (eventOverlap ? 75 : 56);
-            var start = GUI.Button(new Rect(cardX + 10, buttonY, width - 20, 23), "イベントで開始（おすすめ）");
-            var toggle = !startsOnce && GUI.Button(new Rect(cardX + 10, buttonY + 27, width - 20, 23), "イベントで開始・停止");
+            var trigger = eventOverlap ? ws.Find(overlapTriggerId) : node;
+            var start = GUI.Button(new Rect(cardX + 10, buttonY, width - 20, 23), MotionChoiceLabel(trigger, false));
+            var toggle = !startsOnce && GUI.Button(new Rect(cardX + 10, buttonY + 27, width - 20, 23), MotionChoiceLabel(trigger, true));
             if (eventOverlap && GUI.Button(new Rect(cardX + 10, buttonY + (startsOnce ? 27 : 54), width - 20, 23), EventOverlapDismissLabel()))
                 DismissEventOverlap();
             if (start || toggle)
